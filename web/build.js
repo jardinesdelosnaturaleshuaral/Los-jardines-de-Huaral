@@ -3,6 +3,7 @@
  *   - Reemplaza la etiqueta de plantilla de Apps Script (<?!= manifestUrl ?>) por /manifest.webmanifest
  *   - Inserta la dirección del servidor (variable de entorno API_URL = URL /exec de Apps Script)
  *   - Escribe dist/index.html y dist/manifest.webmanifest
+ *   - Copia el logo de la pestaña (web/icons/) y lo enlaza en la página
  * Uso local:   API_URL="https://script.google.com/macros/s/XXXX/exec" node web/build.js
  * En Vercel:   Settings → Environment Variables → API_URL
  */
@@ -29,18 +30,24 @@ html = html.replace('<?!= manifestUrl ?>', '/manifest.webmanifest');
 const leftover = html.match(/<\?[\s\S]*?\?>/);
 if (leftover) fail('Index.html tiene etiquetas de plantilla de Apps Script que la versión web no puede procesar: ' + leftover[0]);
 
-html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="api-url" content="' + esc(API_URL) + '">\n<meta name="apple-mobile-web-app-capable" content="yes">');
+const ICONS = path.join(__dirname, 'icons');
+const hasIcons = fs.existsSync(path.join(ICONS, 'icon-192.png'));
+const iconTags = hasIcons ? '\n<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">' : '';
+html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="api-url" content="' + esc(API_URL) + '">\n<meta name="apple-mobile-web-app-capable" content="yes">' + iconTags);
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
+if (hasIcons) fs.readdirSync(ICONS).forEach((f) => fs.copyFileSync(path.join(ICONS, f), path.join(OUT, f)));
 
 const svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='#1f3a5f'/><path d='M96 280 256 140l160 140v120H96z' fill='#fff'/><rect x='224' y='300' width='64' height='100' fill='#1f3a5f'/></svg>";
 fs.writeFileSync(path.join(OUT, 'icon.svg'), svg);
 fs.writeFileSync(path.join(OUT, 'manifest.webmanifest'), JSON.stringify({
   name: SITE_NAME, short_name: SITE_NAME.slice(0, 12), start_url: '/', scope: '/', display: 'standalone',
   background_color: '#f4f6f9', theme_color: '#1f3a5f', lang: 'es',
-  icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
+  icons: hasIcons
+    ? [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }]
+    : [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
 }, null, 2));
 
 console.log('✓ Versión web generada en dist/ (servidor: ' + API_URL.replace(/(macros\/s\/.{6}).*(\/exec)/, '$1…$2') + ')');
