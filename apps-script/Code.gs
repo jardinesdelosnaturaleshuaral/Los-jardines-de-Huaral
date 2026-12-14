@@ -211,7 +211,10 @@ function doGet(e) {
   t.manifestUrl = appUrl() + '?page=manifest';
   t.appUrl = appUrl();
   t.version = APP.VERSION;
-  return t.evaluate()
+  var out = t.evaluate();
+  // Ícono de la pestaña: el logo publicado en Vercel (URL SITIO WEB + /icon-192.png). Si no hay URL, queda el de Google.
+  try { var site = String(cfg('URL_SITIO_WEB', '') || '').trim().replace(/\/+$/, ''); if (/^https:\/\/[^\s]+$/i.test(site)) out.setFaviconUrl(site + '/icon-192.png'); } catch (x) {}
+  return out
     .setTitle(APP.NAME)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .addMetaTag('apple-mobile-web-app-capable', 'yes')
