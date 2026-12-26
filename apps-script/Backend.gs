@@ -3202,12 +3202,16 @@ function acPlantilla(c, p) {
     'SEXTA. INCUMPLIMIENTO: Vencido el plazo sin pago, hay mora automática (art. 1333, num. 1), con intereses legales, y la renuncia no surte efecto.';
 }
 function acEstado(a) { return a.ESTADO === 'PENDIENTE' && Date.now() > num(a.VENCE) ? 'VENCIDO' : a.ESTADO; }
-function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente: nombre || '', estado: acEstado(a), restante: Math.max(0, num(a.VENCE) - Date.now()), aceptado: String(a.ACEPTADO_FECHA || '') }; }
+function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente: nombre || '', estado: acEstado(a), restante: Math.max(0, num(a.VENCE) - Date.now()), aceptado: String(a.ACEPTADO_FECHA || ''), devuelto: !!a.ID_DEVOLUCION }; }
 function acArchivo(a, final) {
   var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
   var f = DriveApp.getFileById(id), out = { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
   if (final && !a.TEXTO) { out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes()); out.membrete = acMembrete(a.ID_PROYECTO);
     var c = findOne('CLIENTES', 'ID_CLIENTE', a.ID_CLIENTE); if (c) out.firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: String(a.ACEPTADO_FECHA) }; }
+  if (final && a.ID_DEVOLUCION) {
+    var info = JSON.parse(a.DEVOLUCION_INFO || '{}');
+    out.devolucion = { base64: Utilities.base64Encode(DriveApp.getFileById(a.ID_DEVOLUCION).getBlob().getBytes()), op: info.op || '', fecha: info.fecha || '', registrado: info.registrado || '', membrete: acMembrete(a.ID_PROYECTO) };
+  }
   if (!final && a.ID_ANEXOS_PDF) out.anexos = Utilities.base64Encode(DriveApp.getFileById(a.ID_ANEXOS_PDF).getBlob().getBytes());
   return out;
 }
@@ -3268,6 +3272,19 @@ function apiAcuerdoSave(user, p) {
   withLock(function () { appendObj(AC, rec); });
   audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
   return rec.ID_ACUERDO;
+}
+// Voucher de la devolución: se guarda aparte y el PDF lo muestra como hoja final, sin alterar lo aceptado.
+function apiAcuerdoDevolucion(user, p) {
+  if (headers(AC).indexOf('ID_DEVOLUCION') < 0) initSheets();
+  var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40));
+  if (!a || a.ESTADO !== 'ACEPTADO') throw new Error('Solo se registra la devolución de un acuerdo aceptado');
+  var bytes = Utilities.base64Decode(reqStr(p.base64, 'Voucher', 8000000));
+  if (sniffMime(bytes) !== 'image/jpeg') throw new Error('El voucher debe ser una imagen');
+  var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(Utilities.newBlob(bytes, 'image/jpeg', a.ID_ACUERDO + '_devolucion.jpg'));
+  var info = { op: str(p.operacion, 40), fecha: str(p.fecha, 20), registrado: nowStr() };
+  withLock(function () { updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ID_DEVOLUCION: file.getId(), DEVOLUCION_INFO: JSON.stringify(info) }); });
+  audit(user, 'ACUERDO_DEVOLUCION', 'ACUERDO', a.ID_ACUERDO, 'Op. ' + info.op + ' · archivo ' + file.getId());
+  return true;
 }
 // Se oculta del sistema y del portal; la fila y los PDF quedan guardados como respaldo.
 function apiAcuerdoEliminar(user, p) {
