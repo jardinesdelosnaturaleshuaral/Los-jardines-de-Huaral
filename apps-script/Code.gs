@@ -34,6 +34,7 @@ function routes() {
   portalAcuerdoFile: { roles: 'PUBLIC', fn: apiPortalAcuerdoFile },
   portalAcuerdoAceptar: { roles: 'PUBLIC', fn: apiPortalAcuerdoAceptar },
   acuerdosList: { roles: [A], fn: apiAcuerdosList },
+  acuerdoPreview: { roles: [A], fn: apiAcuerdoPreview },
   acuerdoSave: { roles: [A], fn: apiAcuerdoSave },
   acuerdoFile: { roles: [A], fn: apiAcuerdoFile },
   acuerdoAnular: { roles: [A], fn: apiAcuerdoAnular },
