@@ -3201,13 +3201,23 @@ function acPlantilla(c, p) {
     'QUINTA. TRANSACCIÓN: Conforme a los arts. 1302 a 1304 del Código Civil, cumplido el pago íntegro las partes se otorgan finiquito y renuncian a reclamos civiles sobre este asunto. No alcanza derechos irrenunciables (Ley 29571) ni la acción penal. La aceptación no constituye constancia de haber recibido el dinero.\n\n' +
     'SEXTA. INCUMPLIMIENTO: Vencido el plazo sin pago, hay mora automática (art. 1333, num. 1), con intereses legales, y la renuncia no surte efecto.';
 }
-function acEstado(a) { return a.ESTADO === 'PENDIENTE' && Date.now() > num(a.VENCE) ? 'VENCIDO' : a.ESTADO; }
-function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente: nombre || '', estado: acEstado(a), restante: Math.max(0, num(a.VENCE) - Date.now()), aceptado: String(a.ACEPTADO_FECHA || ''), devuelto: !!a.ID_DEVOLUCION }; }
+// Firmas internas. Los acuerdos anteriores no tienen FIRMAS y siguen funcionando igual que antes.
+var AC_ROLES = [['PROPIETARIA', 'LA PROPIETARIA'], ['VENDEDOR', 'EL VENDEDOR']];
+function acFirmas(a) { try { return JSON.parse(a.FIRMAS || 'null'); } catch (e) { return null; } }
+function acFirmantes(a) {
+  var f = acFirmas(a); if (!f) return [];
+  return AC_ROLES.map(function (r) { var x = f[r[0]]; return { rol: r[1], clave: r[0], id: x.id, nombre: x.nombre, dni: x.dni, fecha: x.fecha }; });
+}
+function acFaltanFirmas(a) { return acFirmantes(a).some(function (x) { return !x.fecha; }); }
+function acEstado(a) { if (a.ESTADO !== 'PENDIENTE') return a.ESTADO; if (acFaltanFirmas(a)) return 'POR FIRMAR'; return Date.now() > num(a.VENCE) ? 'VENCIDO' : a.ESTADO; }
+function acOut(a, nombre, idUsuario) { return {
+  firmas: acFirmantes(a).map(function (x) { return { rol: x.rol, nombre: x.nombre, fecha: x.fecha }; }),
+  porFirmar: a.ESTADO === 'PENDIENTE' && acFirmantes(a).some(function (x) { return x.id === idUsuario && !x.fecha; }), id: a.ID_ACUERDO, titulo: a.TITULO, cliente: nombre || '', estado: acEstado(a), restante: Math.max(0, num(a.VENCE) - Date.now()), aceptado: String(a.ACEPTADO_FECHA || ''), devuelto: !!a.ID_DEVOLUCION }; }
 function acArchivo(a, final) {
   var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
   var f = DriveApp.getFileById(id), out = { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
   if (final && !a.TEXTO) { out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes()); out.membrete = acMembrete(a.ID_PROYECTO);
-    var c = findOne('CLIENTES', 'ID_CLIENTE', a.ID_CLIENTE); if (c) out.firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: String(a.ACEPTADO_FECHA) }; }
+    var c = findOne('CLIENTES', 'ID_CLIENTE', a.ID_CLIENTE); if (c) out.firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: String(a.ACEPTADO_FECHA), otros: acFirmantes(a).map(function (x) { return { rol: x.rol, nombre: x.nombre, dni: x.dni, fecha: x.fecha }; }) }; }
   if (final && a.ID_DEVOLUCION) {
     var info = JSON.parse(a.DEVOLUCION_INFO || '{}');
     out.devolucion = { base64: Utilities.base64Encode(DriveApp.getFileById(a.ID_DEVOLUCION).getBlob().getBytes()), op: info.op || '', fecha: info.fecha || '', registrado: info.registrado || '', membrete: acMembrete(a.ID_PROYECTO) };
@@ -3225,7 +3235,10 @@ function acConstancia(a, c, fecha) {
     '<h3 style="color:#1f5130">CONSENTIMIENTO</h3><p style="text-align:justify">Declaro que leí íntegramente el documento identificado en esta constancia y sus anexos, que comprendo su contenido y que doy mi consentimiento de forma libre, expresa e informada, aceptando las obligaciones y efectos que en él se señalan.</p>' +
     '<table width="100%" style="width:100%;border-collapse:collapse;margin-top:30px"><tr><td style="border:2px solid #1f5130;padding:14px;text-align:center">' +
     '<p style="margin:0;text-align:center;color:#1f5130;font-size:9pt"><b>✔ FIRMADO ELECTRÓNICAMENTE POR</b></p><p style="margin:6px 0 0;text-align:center;font-size:14pt"><b>' + acEsc(c.NOMBRE_COMPLETO) + '</b></p>' +
-    '<p style="margin:0;text-align:center">DNI ' + acEsc(c.DNI) + '</p><p style="margin:6px 0 0;text-align:center;font-size:9pt;color:#555">' + acEsc(fecha) + ' · Doy mi consentimiento</p></td></tr></table></body></html>';
+    '<p style="margin:0;text-align:center">DNI ' + acEsc(c.DNI) + '</p><p style="margin:6px 0 0;text-align:center;font-size:9pt;color:#555">' + acEsc(fecha) + ' · Doy mi consentimiento</p></td></tr>' +
+    acFirmantes(a).map(function (x) {
+      return '<tr><td style="border:2px solid #1f5130;padding:14px;text-align:center"><p style="margin:0;text-align:center;color:#1f5130;font-size:9pt"><b>✔ FIRMADO ELECTRÓNICAMENTE POR ' + x.rol + '</b></p><p style="margin:6px 0 0;text-align:center;font-size:14pt"><b>' + acEsc(x.nombre) + '</b></p><p style="margin:0;text-align:center">DNI ' + acEsc(x.dni) + '</p><p style="margin:6px 0 0;text-align:center;font-size:9pt;color:#555">' + acEsc(x.fecha) + '</p></td></tr>';
+    }).join('') + '</table></body></html>';
   return Utilities.newBlob(h, 'text/html', 'c.html').getAs('application/pdf');
 }
 // Arma el documento sin guardar nada: lo usan la vista previa y la publicación.
@@ -3234,7 +3247,15 @@ function acBorrador(p) {
   if (normDni(c.DNI).length < 8) throw new Error('El DNI registrado de ' + c.NOMBRE_COMPLETO + ' (' + c.DNI + ') está incompleto. Corríjalo en Clientes antes de crear el acuerdo.');
   var pr = findOne('PROYECTOS', 'ID_PROYECTO', reqStr(p.idProyecto, 'Proyecto', 40)); if (!pr) throw new Error('Proyecto no encontrado');
   var horas = Math.floor(num(p.dias)) * 24 + Math.floor(num(p.horas)); if (!(horas > 0 && horas <= 8760)) throw new Error('Indique el plazo en días u horas');
-  var d = { c: c, horas: horas, idProyecto: pr.ID_PROYECTO, texto: '', anexos: '', titulo: str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL' };
+  var firmante = function (id, etiqueta, nombre, dni) {
+    var u = findOne('USUARIOS', 'ID_USUARIO', reqStr(id, 'Usuario que firma como ' + etiqueta, 40));
+    if (!u || u.ESTADO !== 'ACTIVO') throw new Error('El usuario que firma como ' + etiqueta + ' no está activo');
+    if (normDni(dni).length < 8) throw new Error('Indique el DNI de ' + etiqueta);
+    return { id: u.ID_USUARIO, nombre: str(nombre, 120) || u.NOMBRE_COMPLETO, dni: str(dni, 15), fecha: '' };
+  };
+  var firmas = { PROPIETARIA: firmante(p.idFirmaProp, 'propietaria(o)', reqStr(p.propietaria, 'Propietaria(o)', 120), p.dniPropietaria), VENDEDOR: firmante(p.idFirmaVend, 'vendedor', '', p.dniVendedor), horas: horas };
+  if (firmas.PROPIETARIA.id === firmas.VENDEDOR.id) throw new Error('La propietaria y el vendedor deben ser usuarios distintos');
+  var d = { firmas: firmas, c: c, horas: horas, idProyecto: pr.ID_PROYECTO, texto: '', anexos: '', titulo: str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL' };
   d.imgs = (p.anexos || []).slice(0, 8).map(function (x) {
     var bytes = Utilities.base64Decode(x.base64), mime = sniffMime(bytes);
     if (mime !== 'image/jpeg' && mime !== 'image/png') throw new Error('Los anexos deben ser imágenes JPG o PNG');
@@ -3260,8 +3281,8 @@ function apiAcuerdoPreview(user, p) {
 }
 function apiAcuerdoSave(user, p) {
   var d = acBorrador(p), c = d.c, folder = docFolder('CLIENTE', c.ID_CLIENTE);
-  if (headers(AC).indexOf('ID_PROYECTO') < 0) initSheets();
-  var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, ID_PROYECTO: d.idProyecto, TITULO: d.titulo, TEXTO: d.texto, VENCE: Date.now() + d.horas * 3600000, ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
+  if (headers(AC).indexOf('FIRMAS') < 0) initSheets();
+  var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, ID_PROYECTO: d.idProyecto, TITULO: d.titulo, TEXTO: d.texto, VENCE: 0, FIRMAS: JSON.stringify(d.firmas), ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
   rec.ANEXOS = JSON.stringify(d.imgs.map(function (x) { return { t: x.t, id: folder.createFile(x.blob.setName(rec.ID_ACUERDO + '_anexo')).getId() }; }));
   if (d.anexosPdf) {
     var an = folder.createFile(d.anexosPdf.setName(rec.ID_ACUERDO + '_anexos.pdf'));
@@ -3296,7 +3317,37 @@ function apiAcuerdoEliminar(user, p) {
   });
   return true;
 }
-function apiAcuerdosList() { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO); }).reverse(); }
+function apiAcuerdosList(user) { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO, user.ID_USUARIO); }).reverse(); }
+function apiAcuerdoFirmantes(user) {
+  return { yo: user.ID_USUARIO, usuarios: readAll('USUARIOS').filter(function (u) { return u.ESTADO === 'ACTIVO'; }).map(function (u) { return { id: u.ID_USUARIO, nombre: u.NOMBRE_COMPLETO, rol: u.ROL }; }) };
+}
+function acAsignado(user, a) { return acFirmantes(a).some(function (x) { return x.id === user.ID_USUARIO; }); }
+function apiAcuerdosMios(user) {
+  var cm = mapBy('CLIENTES', 'ID_CLIENTE');
+  return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO' && a.ESTADO !== 'ANULADO' && acAsignado(user, a); }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO, user.ID_USUARIO); }).reverse();
+}
+function acDeFirmante(user, id) {
+  var a = findOne(AC, 'ID_ACUERDO', str(id, 40));
+  if (!a || a.ESTADO === 'ELIMINADO' || a.ESTADO === 'ANULADO' || !acAsignado(user, a)) throw new Error('Documento no disponible');
+  return a;
+}
+function apiAcuerdoFirmaFile(user, p) { return acArchivo(acDeFirmante(user, p.id), p.final); }
+function apiAcuerdoFirmaSubmit(user, p) {
+  var cache = CacheService.getScriptCache(), fk = 'ACU_' + user.ID_USUARIO, fails = Number(cache.get(fk) || 0);
+  if (p.acepta !== true) throw new Error('Debe marcar la casilla de conformidad');
+  if (fails >= 5) throw new Error('Demasiados intentos. Espere 15 minutos.');
+  withLock(function () {
+    var a = acDeFirmante(user, p.id), f = acFirmas(a), rol = f.PROPIETARIA.id === user.ID_USUARIO ? 'PROPIETARIA' : 'VENDEDOR';
+    if (a.ESTADO !== 'PENDIENTE' || f[rol].fecha) throw new Error('Este documento ya fue firmado');
+    if (!safeEq(hashPwd(String(p.clave || ''), user.SALT), user.PASSWORD_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Contraseña incorrecta'); }
+    f[rol].fecha = nowStr();
+    var cambios = { FIRMAS: JSON.stringify(f) };
+    if (f.PROPIETARIA.fecha && f.VENDEDOR.fecha) cambios.VENCE = Date.now() + f.horas * 3600000; // el plazo del cliente empieza ahora
+    updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, cambios);
+    audit(user, 'ACUERDO_FIRMA_' + rol, 'ACUERDO', a.ID_ACUERDO, a.HASH);
+  });
+  return true;
+}
 function apiAcuerdoFile(user, p) { var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40)); if (!a) throw new Error('No encontrado'); return acArchivo(a, p.final); }
 function apiAcuerdoAnular(user, p) {
   withLock(function () {
@@ -3306,8 +3357,8 @@ function apiAcuerdoAnular(user, p) {
   audit(user, 'ACUERDO_ANULAR', 'ACUERDO', str(p.id, 40), '');
   return true;
 }
-function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO' || a.ESTADO === 'ELIMINADO') throw new Error('Documento no disponible'); return a; }
-function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO' && a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a); }).reverse(); }
+function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO' || a.ESTADO === 'ELIMINADO' || acEstado(a) === 'POR FIRMAR') throw new Error('Documento no disponible'); return a; }
+function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO' && a.ESTADO !== 'ELIMINADO' && acEstado(a) !== 'POR FIRMAR'; }).map(function (a) { return acOut(a); }).reverse(); }
 function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
 function apiPortalAcuerdoAceptar(_u, p, token) {
   var S0 = portalSession(token), pin = String(p.clave || '').replace(/\D/g, '');
@@ -3320,7 +3371,7 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
     if (acEstado(a) !== 'PENDIENTE') throw new Error('Este documento ya fue aceptado o su plazo venció');
     if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
     var fecha = nowStr();
-    var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '');
+    var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '') + acFirmantes(a).map(function (x) { return '\n\nFirmado electrónicamente por ' + x.rol + ': ' + x.nombre + ', DNI ' + x.dni + ' (' + x.fecha + ')'; }).join('');
     var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acConstancia(a, c, fecha);
     var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
