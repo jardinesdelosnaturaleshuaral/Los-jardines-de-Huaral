@@ -5490,12 +5490,14 @@ PAGES.acuerdos = async function (box) {
   $$('[data-v]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.v], false); }; });
   $$('[data-f]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.f], true); }; });
   $$('[data-firmar]', box).forEach(function (b) { b.onclick = function () { acFirmar(r[+b.dataset.firmar]); }; });
-  $$('[data-dev]', box).forEach(function (b) { b.onclick = function () {
-    var a = r[+b.dataset.dev];
+  $$('[data-dev]', box).forEach(function (b) { b.onclick = async function () {
+    var a = r[+b.dataset.dev], ops;
+    try { ops = await api('acuerdoLotes', { id: a.id }); } catch (e) { fail(e); return; }
     formModal({ title: 'Voucher de devolución', sub: a.cliente + ': se agregará como hoja final de su PDF.', submitText: 'Guardar y publicar', fields: [
       { k: 'voucher', l: 'Imagen del voucher', type: 'file', accept: 'image/*', req: true, full: true },
       { k: 'operacion', l: 'N.º de operación' }, { k: 'fecha', l: 'Fecha del depósito', type: 'date' }
     ], after: function (form) {
+      if (ops.length) $('.err', form).insertAdjacentHTML('beforebegin', '<div class="full"><b>Lotes que vuelven a estar disponibles</b><p class="small muted">Se anula la venta o separación marcada y deja de verse en el portal del cliente.</p>' + ops.map(function (o) { return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" data-lib value="' + esc(o.id) + '"' + (o.marcado ? ' checked' : '') + ' style="width:auto"> <span>Lote ' + esc(o.lote) + ' · ' + esc(o.proyecto) + ' (' + (o.tipo === 'VENTA' ? 'Venta ' : 'Separación ') + esc(o.codigo) + ')</span></label>'; }).join('') + '</div>');
       form.elements.voucher.addEventListener('change', async function () {
         var file = this.files[0], er = $('.err', form); if (!file) return;
         try {
@@ -5506,8 +5508,9 @@ PAGES.acuerdos = async function (box) {
         } catch (e) { er.textContent = e.message || String(e); }
       });
     }, onSubmit: async function (d, m, form) {
-      await api('acuerdoDevolucion', { id: a.id, operacion: d.operacion, fecha: d.fecha, base64: await acImg(form.elements.voucher.files[0]) });
-      toast('Voucher publicado: el cliente ya puede verlo', 'ok'); route('acuerdos');
+      var liberar = $$('[data-lib]', form).filter(function (x) { return x.checked; }).map(function (x) { return x.value; });
+      var res = await api('acuerdoDevolucion', { id: a.id, operacion: d.operacion, fecha: d.fecha, liberar: liberar, base64: await acImg(form.elements.voucher.files[0]) });
+      toast('Voucher publicado' + (res.liberados ? ' · ' + res.liberados + ' lote(s) liberado(s)' : '') + (res.aviso ? '. ' + res.aviso : ''), 'ok'); route('acuerdos');
     } });
   }; });
   $$('[data-x]', box).forEach(function (b) { b.onclick = async function () { var a = r[+b.dataset.x]; if (!await ask({ title: 'Eliminar acuerdo', html: '¿Eliminar el acuerdo de <b>' + esc(a.cliente) + '</b>?' + (a.estado === 'ACEPTADO' ? '<br><span class="small muted">El cliente ya lo aceptó.</span>' : ''), danger: true, ok: 'Eliminar' })) return; try { await api('acuerdoEliminar', { id: a.id }); toast('Acuerdo eliminado', 'ok'); route('acuerdos'); } catch (e) { fail(e); } }; });
