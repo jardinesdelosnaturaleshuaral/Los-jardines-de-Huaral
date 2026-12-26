@@ -5573,12 +5573,22 @@ async function acVer(action, a, final, onAccept, previo, onPublicar) {
       var btn = this; btn.disabled = true;
       try {
         var s = await api('portalAcuerdoAceptar', { id: a.id, acepta: $('[data-ok]', m.el).checked, clave: $('[data-pin]', m.el).value }); m.close(); onAccept();
-        var ok = modal({ title: 'Consentimiento registrado', body: '<div style="text-align:center"><div style="font-size:44px;color:#1f7a3d">✔</div><p>Usted aceptó <b>' + esc(a.titulo) + '</b></p><div style="border:2px solid #1f7a3d;border-radius:10px;padding:12px;margin:12px 0"><small class="muted">Firmado electrónicamente por</small><br><b>' + esc(s.nombre) + '</b><br>DNI ' + esc(s.dni) + '<br><small class="muted">' + esc(s.fecha) + '</small></div></div>', foot: '<button class="btn btn-primary" data-doc>📄 Ver y descargar documento firmado</button>' });
+        var ok = modal({ title: 'Consentimiento registrado', body: '<div style="text-align:center"><div style="font-size:44px;color:#1f7a3d">✔</div><p>Usted aceptó <b>' + esc(a.titulo) + '</b></p><div style="border:2px solid #1f7a3d;border-radius:10px;padding:12px;margin:12px 0"><small class="muted">Firmado electrónicamente por</small><br><b>' + esc(s.nombre) + '</b><br>DNI ' + esc(s.dni) + '<br><small class="muted">' + esc(s.fecha) + '</small></div>' + (acEsDevolucion(a) ? acAviso24(a, s.fecha) : '') + '</div>', foot: '<button class="btn btn-primary" data-doc>📄 Ver y descargar documento firmado</button>' });
         $('[data-doc]', ok.el).onclick = function () { ok.close(); acVer('portalAcuerdoFile', a, true); };
       } catch (e) { fail(e); btn.disabled = false; }
     };
   } catch (e) { fail(e); }
 }
+/* Aviso que ve el cliente al aceptar su devolución (hasta que se suba el voucher) */
+function acAviso24(a, fecha) {
+  var nombre = String((S.portal && S.portal.nombre) || '').trim().split(/\s+/)[0];
+  var monto = Number(a.devolver) > 0 ? ' de <b>' + money(Number(a.devolver), 'PEN') + '</b>' : '';
+  var t = Date.parse(String(fecha || a.aceptado || '').replace(' ', 'T') + '-05:00'), pasado = Date.now() - t > 86400000;
+  return '<div style="border:2px solid #1f9d55;background:rgba(31,157,85,.08);border-radius:14px;padding:14px;margin:12px 0;text-align:left;line-height:1.55"><b>💸 ' + (nombre ? esc(nombre) + ', ' : '') + (pasado ? 'tu devolución está en proceso' : 'tu devolución está en camino') + '</b><p style="margin:8px 0 0">' +
+    (pasado ? 'Ya pasaron 24 horas desde que aceptaste. Si aún no la recibes, escribe a tu asesor. La devolución' + monto + ' va a ' : 'En el transcurso de las próximas <b>24 horas</b> el proyecto hará la devolución' + monto + ' a ') +
+    (a.cuenta ? 'tu número de cuenta:<br><b>' + esc(a.cuenta) + '</b>' : 'la cuenta que figura en tu acuerdo') + '.</p><p style="margin:8px 0 0">Cuando se registre el depósito, el <b>voucher</b> aparecerá en tu sistema, en <b>«Mis acuerdos»</b>.</p></div>';
+}
+function acEsDevolucion(a) { return /devoluci/i.test(a.titulo || ''); }
 async function cpAcuerdos() {
   var host = $('#cp-acu'); if (!host) return;
   try {
@@ -5588,13 +5598,22 @@ async function cpAcuerdos() {
     host.innerHTML = css + '<section class="card cp-card"><h3>✍️ Mis acuerdos</h3>' + r.map(function (a, i) {
       var p = a.estado === 'PENDIENTE', h = '<div class="acx' + (p ? ' pend' : '') + '"><span class="acx-tag">' + (tags[a.estado] || esc(a.estado)) + '</span><h4>' + esc(a.titulo) + '</h4>';
       if (p) h += '<div class="small muted">Tienes este tiempo para responder:</div><div class="acx-t" data-acms="' + a.restante + '"></div><ol class="acx-pasos"><li>Lee el documento completo</li><li>Marca «Estoy de acuerdo»</li><li>Escribe tu clave y confirma</li></ol><button class="btn btn-primary" data-av="' + i + '">📄 Leer el documento</button>';
-      else if (a.estado === 'ACEPTADO') h += '<p class="muted">Lo aceptaste el ' + esc(a.aceptado) + '</p>' + (a.devuelto ? '<p class="acx-t">💸 Ya se registró tu devolución. El voucher está al final del documento.</p>' : '') + '<button class="btn btn-primary" data-af="' + i + '">⬇ Ver mi documento firmado</button>';
+      else if (a.estado === 'ACEPTADO') h += '<p class="muted">Lo aceptaste el ' + esc(a.aceptado) + '</p>' + (a.devuelto ? '<p class="acx-t">💸 Ya se registró tu devolución. El voucher está al final del documento.</p>' : acEsDevolucion(a) ? '<div data-av24="' + i + '">' + acAviso24(a) + '</div>' : '') + '<button class="btn btn-primary" data-af="' + i + '">⬇ Ver mi documento firmado</button>';
       else h += '<p class="muted">Ya no se puede aceptar. Comunícate con tu asesor.</p><button class="btn" data-av="' + i + '">📄 Ver documento</button>';
       return h + '</div>';
     }).join('') + '</section>';
     $$('[data-av]', host).forEach(function (b) { var a = r[+b.dataset.av]; b.onclick = function () { acVer('portalAcuerdoFile', a, false, a.estado === 'PENDIENTE' ? cpAcuerdos : null); }; });
     $$('[data-af]', host).forEach(function (b) { b.onclick = function () { acVer('portalAcuerdoFile', r[+b.dataset.af], true); }; });
     acReloj(host);
+    // Acuerdos antiguos: la cuenta y el monto se leen del propio documento
+    r.forEach(async function (a, i) {
+      if (a.cuenta || a.devuelto || !acEsDevolucion(a) || a.estado === 'VENCIDO') return;
+      try {
+        var x = (await acLeerAnterior(a.id, 'portalAcuerdoFile')).datos;
+        a.cuenta = x.cuenta; if (x.importe) a.devolver = Number(x.importe) - Number(x.retencion || 0);
+        var caja = $('[data-av24="' + i + '"]', host); if (caja) caja.innerHTML = acAviso24(a);
+      } catch (e) {} // si no se puede leer, queda el aviso sin el número de cuenta
+    });
   } catch (e) { fail(e); }
 }
 // Firma de la propietaria o del vendedor: primero lee el documento y luego confirma con su contraseña.
@@ -5629,8 +5648,8 @@ function acDatosTexto(t) {
   pon('cuenta', busca(frase('más tardar el') + FECHA + '\\s*' + frase('en:') + '\\s*(.+?)\\s*,\\s*' + frase('asumiendo'))[1]);
   return out;
 }
-async function acLeerAnterior(id) {
-  var f = await api('acuerdoFile', { id: id, final: false });
+async function acLeerAnterior(id, accion) {
+  var f = await api(accion || 'acuerdoFile', { id: id, final: false }, true);
   var bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   await loadPdfJs();
   var pdf = await window.pdfjsLib.getDocument({ data: arr }).promise, texto = '', anexos = [];
