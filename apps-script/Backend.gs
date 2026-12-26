@@ -3148,7 +3148,7 @@ function acAnexosHtml(list, cab) {
 }
 function acAnexos(a, cab) { return acAnexosHtml(JSON.parse(a.ANEXOS || '[]').map(function (x) { return { t: x.t, blob: DriveApp.getFileById(x.id).getBlob() }; }), cab); }
 // Logo de Configuración como <img> con medidas fijas (el conversor a PDF ignora max-width / max-height).
-function acLogo() {
+function acLogoDatos() {
   var url = String(cfg('LOGO_URL', '') || ''), m = url.match(/[?&]id=([\w-]+)/), fuentes = [];
   if (/^https:\/\//i.test(url)) fuentes.push(function () { return UrlFetchApp.fetch(url).getBlob(); });
   if (m) fuentes.push(function () { return DriveApp.getFileById(m[1]).getBlob(); });
@@ -3156,11 +3156,21 @@ function acLogo() {
     try {
       var blob = fuentes[i](), bytes = blob.getBytes(), mime = sniffMime(bytes);
       if (mime !== 'image/png' && mime !== 'image/jpeg') continue;
-      var d = acMedidas(bytes), k = Math.min(130 / d.w, 70 / d.h);
-      return '<img width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '" src="data:' + mime + ';base64,' + Utilities.base64Encode(bytes) + '">';
+      return { mime: mime, bytes: bytes };
     } catch (e) {}
   }
-  return '';
+  return null;
+}
+function acLogo() {
+  var l = acLogoDatos(); if (!l) return '';
+  var d = acMedidas(l.bytes), k = Math.min(130 / d.w, 70 / d.h);
+  return '<img width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '" src="data:' + l.mime + ';base64,' + Utilities.base64Encode(l.bytes) + '">';
+}
+// Datos que el navegador estampa en TODAS las páginas del PDF.
+function acMembrete(idProyecto) {
+  var pr = findOne('PROYECTOS', 'ID_PROYECTO', idProyecto) || {}, l = acLogoDatos();
+  return { logo: l ? Utilities.base64Encode(l.bytes) : '', mime: l ? l.mime : '', titulo: String(pr.NOMBRE || cfg('NOMBRE_EMPRESA', '')).toUpperCase(),
+    sub: ['Proyecto inmobiliario', [pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', ')].filter(Boolean).join(' · ') };
 }
 // Membrete institucional: logo, datos de la empresa y proyecto.
 function acCabecera(idProyecto) {
@@ -3196,7 +3206,7 @@ function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente
 function acArchivo(a, final) {
   var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
   var f = DriveApp.getFileById(id), out = { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
-  if (final && !a.TEXTO) out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes());
+  if (final && !a.TEXTO) { out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes()); out.membrete = acMembrete(a.ID_PROYECTO); }
   if (!final && a.ID_ANEXOS_PDF) out.anexos = Utilities.base64Encode(DriveApp.getFileById(a.ID_ANEXOS_PDF).getBlob().getBytes());
   return out;
 }
@@ -3211,7 +3221,7 @@ function acBorrador(p) {
     if (mime !== 'image/jpeg' && mime !== 'image/png') throw new Error('Los anexos deben ser imágenes JPG o PNG');
     return { t: str(x.t, 60), blob: Utilities.newBlob(bytes, mime, 'anexo') };
   });
-  var cab = acCabecera(d.idProyecto);
+  var cab = ''; // el membrete lo estampa el navegador en todas las páginas
   if (p.base64) {
     var pdf = Utilities.base64Decode(p.base64);
     if (sniffMime(pdf) !== 'application/pdf') throw new Error('El archivo no es un PDF válido');
@@ -3225,7 +3235,7 @@ function acBorrador(p) {
   return d;
 }
 function apiAcuerdoPreview(user, p) {
-  var d = acBorrador(p), out = { nombre: 'vista_previa.pdf', titulo: 'Vista previa: ' + d.titulo, base64: Utilities.base64Encode(d.blob.getBytes()) };
+  var d = acBorrador(p), out = { nombre: 'vista_previa.pdf', titulo: 'Vista previa: ' + d.titulo, base64: Utilities.base64Encode(d.blob.getBytes()), membrete: acMembrete(d.idProyecto) };
   if (d.anexosPdf) out.anexos = Utilities.base64Encode(d.anexosPdf.getBytes());
   return out;
 }
@@ -3268,7 +3278,7 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
     if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
     var fecha = nowStr();
     var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '');
-    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO));
+    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a));
     var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
     audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
