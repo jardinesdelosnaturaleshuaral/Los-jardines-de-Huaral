@@ -157,7 +157,7 @@ function apiBootstrapHV() {
     slogan: cfg('SLOGAN_SISTEMA', d.SLOGAN_SISTEMA), titulo: cfg('LOGIN_TITULO', d.LOGIN_TITULO), sub: cfg('LOGIN_SUBTITULO', d.LOGIN_SUBTITULO),
     lema: cfg('LOGIN_LEMA', d.LOGIN_LEMA), desc: cfg('LOGIN_DESCRIPCION', d.LOGIN_DESCRIPCION), fondo: cfg('LOGIN_FONDO_URL'), blur: blur, color: color,
     hv: historiaDiag(), // diagnóstico de «más videos de la historia» (versión del servidor)
-    tc: currentTc(), // tipo de cambio para mostrar equivalentes referenciales en soles
+    tc: 0, // sin equivalentes: cada importe se muestra en la moneda que digitó el administrador
     emp: companyInfo(), pub: pubColors(), banner: bannerInfoHV(d), ubic: ubicInfo(d), aviso: avisoInfo('PUBLICO'), asesores: readAll('USUARIOS').filter(function (u) { return u.ROL === 'VENDEDOR' && u.ESTADO === 'ACTIVO'; }).map(function (u) { return { id: u.ID_USUARIO, nombre: u.NOMBRE_COMPLETO }; }),
     cal: { on: cfg('CALENDARIO_PUBLICO', 'SI') !== 'NO', sol: cfg('CALENDARIO_SOLICITUDES', 'SI') !== 'NO', hi: calCfg().hi, hf: calCfg().hf, dur: calCfg().dur, dias: calCfg().dias, titulo: str(cfg('CALENDARIO_TITULO', d.CALENDARIO_TITULO), 120), texto: str(cfg('CALENDARIO_TEXTO', d.CALENDARIO_TEXTO), 300) }
   };
@@ -1565,7 +1565,7 @@ function apiDashboard(user, p) {
     out.series.vendedores = Object.keys(rank).map(function (id) { return { nombre: sm[id] || id, n: rank[id].n, PEN: rank[id].PEN, USD: rank[id].USD }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 10);
     var pm = mapBy('PROYECTOS', 'ID_PROYECTO'), pc = {}; lots.forEach(function (l) { var r = pc[l.ID_PROYECTO] = pc[l.ID_PROYECTO] || { DISPONIBLE: 0, SEPARADO: 0, VENDIDO: 0, BLOQUEADO: 0 }; r[l.ESTADO]++; });
     out.series.proyectos = Object.keys(pc).slice(0, 12).map(function (id) { return { nombre: pm[id] ? pm[id].NOMBRE : id, d: pc[id].DISPONIBLE, s: pc[id].SEPARADO, v: pc[id].VENDIDO, b: pc[id].BLOQUEADO }; });
-    out.equivalentes = { ingresosTotalPEN: equivPen(ing.total), saldosPEN: equivPen(saldos), tipoCambio: tcCfg() || null };
+    out.equivalentes = { ingresosTotalPEN: null, saldosPEN: null, tipoCambio: null }; // no se convierte: S/ y US$ van por separado
   } else {
     out.clientes = readAll('CLIENTES').filter(function (c) { return c.ID_VENDEDOR === user.ID_USUARIO; }).length;
     out.separacionesActivas = readAll('SEPARACIONES').filter(function (s) { return s.ID_VENDEDOR === user.ID_USUARIO && (s.ESTADO === 'CONFIRMADA' || s.ESTADO === 'PENDIENTE'); }).length;
@@ -2913,7 +2913,7 @@ function dashFinance(user, sales, pays) {
   function z() { return { PEN: 0, USD: 0 }; }
   function add(o, mon, v) { mon = mon === 'USD' ? 'USD' : 'PEN'; o[mon] = round2(o[mon] + num(v)); }
   var f = { contado: { n: 0, vendido: z(), cobrado: z(), porCobrar: z() }, cuotas: { n: 0, vendido: z(), cobrado: z(), porCobrar: z(), inicial: z(), cuotas: z(), separacion: z() },
-    separaciones: { n: 0, cobrado: z() }, porValidar: z(), porValidarN: 0, tc: tcCfg() };
+    separaciones: { n: 0, cobrado: z() }, porValidar: z(), porValidarN: 0, tc: 0 };
   var bySale = {}, bySep = {};
   sales.forEach(function (v) {
     var k = v.MODALIDAD === 'CUOTAS' ? 'cuotas' : 'contado', x = f[k]; bySale[v.ID_VENTA] = k; if (v.ID_SEPARACION) bySep[v.ID_SEPARACION] = v.ID_VENTA;
@@ -3073,7 +3073,7 @@ function apiPortalData(_u, p, token) {
   readAll(DOC_SHEET).forEach(function (d) { if (d.TIPO_ENTIDAD === 'CLIENTE' && ids[d.ID_ENTIDAD] && d.ESTADO !== 'INACTIVO') docs.push({ id: d.ID_DOCUMENTO, nombre: d.NOMBRE, tipo: d.CATEGORIA, fecha: String(d.FECHA || '').substr(0, 10), venta: vm[d.ID_VENTA] ? vm[d.ID_VENTA].CODIGO_VENTA : '', enlace: !d.ID_ARCHIVO_DRIVE && d.URL ? d.URL : '' }); });
   readAll('CONTRATOS').forEach(function (k) { if (ids[k.ID_CLIENTE]) docs.push({ id: 'CTR-' + k.ID_CONTRATO, nombre: k.NOMBRE_ARCHIVO, tipo: 'CONTRATO_COMPRAVENTA', fecha: String(k.FECHA || '').substr(0, 10), venta: vm[k.ID_VENTA] ? vm[k.ID_VENTA].CODIGO_VENTA : '', enlace: '' }); });
   var e = companyInfo();
-  return { tc: tcCfg(), cliente: { nombre: S0.nombre, dni: S0.dni }, hoy: hoy, items: items, documentos: docs, empresa: { nombre: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), tel: e.tel, mail: e.mail, dir: e.dir } };
+  return { tc: 0, cliente: { nombre: S0.nombre, dni: S0.dni }, hoy: hoy, items: items, documentos: docs, empresa: { nombre: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), tel: e.tel, mail: e.mail, dir: e.dir } };
 }
 function apiPortalFile(_u, p, token) {
   var S0 = portalSession(token), id = reqStr(p.id, 'Documento', 60), fileId = '', nombre = '';
