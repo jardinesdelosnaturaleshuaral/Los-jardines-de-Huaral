@@ -1966,6 +1966,7 @@ function prefetchApp() {
 }
 /* ===== Sistema de iconos SVG (reemplaza los emojis en todo el sistema) ===== */
 var ICONS = {
+  signature: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/><path d="M3 22c2-2 4 1 6-1"/>',
   maximize: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -2037,7 +2038,7 @@ var ICONS = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/>'
 };
 function ico(name) { var p = ICONS[name]; return p ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : ''; }
-var EMO = { '✏': 'edit', '📄': 'file', '📷': 'camera', '📸': 'camera', '👤': 'user', '💬': 'chat', '📐': 'map', '🗺': 'map', '🏞': 'map', '🧾': 'receipt', '📈': 'activity', '🌐': 'globe', '🔒': 'lock', '🔓': 'unlock', '📍': 'pin', '❓': 'help', '📊': 'dashboard', '👁': 'eye', '⚠': 'alert', '✅': 'check-circle', '🏢': 'building', '🏗': 'building', '🏡': 'home', '🌓': 'moon', '🧑‍💼': 'briefcase', '🧑': 'briefcase', '💼': 'briefcase', '🔖': 'bookmark', '💰': 'dollar', '💵': 'percent', '🖼': 'image', '⚙': 'settings', '☰': 'menu', '🔑': 'key', '←': 'arrow-left', '→': 'arrow-right', '📺': 'tv', '🎬': 'video', '🎧': 'headphones', '👥': 'users', '📑': 'file-check', '📱': 'phone', '🔔': 'bell', '🧠': 'sparkles', '🛡': 'shield', '📁': 'folder', '🗂': 'folder', '↔': 'swap', '⭐': 'star', '⬇': 'download', '✓': 'check', '🔍': 'search', '✉': 'mail', '📝': 'edit', '✎': 'edit', '💾': 'save', '🔌': 'plug', '📋': 'clipboard', '＋': 'plus', '🗑': 'trash', '📅': 'calendar' };
+var EMO = { '✏': 'edit', '📄': 'file', '📷': 'camera', '📸': 'camera', '👤': 'user', '💬': 'chat', '📐': 'map', '🗺': 'map', '🏞': 'map', '🧾': 'receipt', '📈': 'activity', '🌐': 'globe', '🔒': 'lock', '🔓': 'unlock', '📍': 'pin', '❓': 'help', '📊': 'dashboard', '👁': 'eye', '⚠': 'alert', '✅': 'check-circle', '🏢': 'building', '🏗': 'building', '🏡': 'home', '🌓': 'moon', '🧑‍💼': 'briefcase', '🧑': 'briefcase', '💼': 'briefcase', '🔖': 'bookmark', '💰': 'dollar', '💵': 'percent', '🖼': 'image', '⚙': 'settings', '☰': 'menu', '🔑': 'key', '←': 'arrow-left', '→': 'arrow-right', '📺': 'tv', '🎬': 'video', '🎧': 'headphones', '👥': 'users', '📑': 'file-check', '✍': 'signature', '📱': 'phone', '🔔': 'bell', '🧠': 'sparkles', '🛡': 'shield', '📁': 'folder', '🗂': 'folder', '↔': 'swap', '⭐': 'star', '⬇': 'download', '✓': 'check', '🔍': 'search', '✉': 'mail', '📝': 'edit', '✎': 'edit', '💾': 'save', '🔌': 'plug', '📋': 'clipboard', '＋': 'plus', '🗑': 'trash', '📅': 'calendar' };
 var EMO_RE = new RegExp('(' + Object.keys(EMO).sort(function (a, b) { return b.length - a.length; }).join('|') + ')\\ufe0f?', 'g');
 var EMO_TEST = new RegExp(Object.keys(EMO).join('|'));
 var ICO_SKIP = /^(OPTION|TEXTAREA|SCRIPT|STYLE|TITLE|INPUT|SELECT|CANVAS)$/;
@@ -5346,13 +5347,23 @@ function acReloj(root) {
   var iv = setInterval(tick, 1000); tick();
 }
 function acFila(a, botones) { return '<div class="cp-doc"><div><b>' + esc(a.titulo) + '</b><div class="small muted">' + (a.cliente ? esc(a.cliente) + ' · ' : '') + esc(a.estado) + (a.aceptado ? ' el ' + esc(a.aceptado) : '') + '</div>' + (a.estado === 'PENDIENTE' ? '<div class="small" data-acms="' + a.restante + '"></div>' : '') + '</div><div>' + botones + '</div></div>'; }
+async function acImg(file) {
+  var img = await createImageBitmap(file), k = Math.min(1, 1300 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
 async function acVer(action, a, final, onAccept) {
   try {
     var f = await api(action, { id: a.id, final: final }), bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     var firmar = onAccept ? '<hr><label class="chk"><input type="checkbox" data-ok> He leído todo el documento y lo acepto libremente</label><label class="f"><span class="lt">Confirme con su clave de 6 dígitos</span><input type="password" inputmode="numeric" maxlength="6" data-pin></label><button class="btn btn-primary" data-si>✔ Acepto el acuerdo</button>' : '';
-    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' });
+    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + (f.anexos ? '<h4>Anexos</h4><div class="pdfv" data-anx data-noico></div><button class="btn btn-sm" data-dla>⬇ Descargar anexos</button>' : '') + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' });
     $('[data-dl]', m.el).onclick = function () { downloadB64(f.nombre, f.base64, 'application/pdf'); };
     renderPdf($('.pdfv', m.el), arr).catch(function () {});
+    if (f.anexos) {
+      renderPdf($('[data-anx]', m.el), Uint8Array.from(atob(f.anexos), function (ch) { return ch.charCodeAt(0); })).catch(function () {});
+      $('[data-dla]', m.el).onclick = function () { downloadB64('anexos.pdf', f.anexos, 'application/pdf'); };
+    }
     if (onAccept) $('[data-si]', m.el).onclick = async function () {
       var btn = this; btn.disabled = true;
       try { await api('portalAcuerdoAceptar', { id: a.id, acepta: $('[data-ok]', m.el).checked, clave: $('[data-pin]', m.el).value }); m.close(); toast('Acuerdo aceptado. Ya puede descargar su constancia.', 'ok'); onAccept(); } catch (e) { fail(e); btn.disabled = false; }
@@ -5383,13 +5394,24 @@ PAGES.acuerdos = async function (box) {
         { k: 'dias', l: 'Plazo para aceptar: días', type: 'number', def: 2 }, { k: 'horas', l: 'más horas', type: 'number', def: 0 },
         { k: 'titulo', l: 'Título (opcional)', full: true, max: 150 },
         { k: 'archivo', l: 'PDF propio (opcional)', type: 'file', accept: 'application/pdf', full: true },
+        { k: 'voucher', l: '📎 Voucher de pago (imagen)', type: 'file', accept: 'image/*' },
+        { k: 'dni', l: '📎 DNI (puede elegir ambas caras)', type: 'file', accept: 'image/*' },
+        { k: 'otros', l: '📎 Otras imágenes', type: 'file', accept: 'image/*', full: true },
         { k: 'propietaria', l: 'Propietaria(o)' }, { k: 'dniPropietaria', l: 'DNI propietaria(o)' },
         { k: 'importe', l: 'Importe recibido S/', type: 'number' }, { k: 'retencion', l: 'Retención S/', type: 'number', def: 0 },
         { k: 'fechaEntrega', l: 'Fecha de la entrega', type: 'date' }, { k: 'operacion', l: 'N.º de operación' },
         { k: 'fechaLimite', l: 'Fecha límite de devolución', type: 'date' }, { k: 'cuenta', l: 'Banco, tipo de cuenta, N.º y CCI', full: true },
         { k: 'texto', l: 'Texto propio (opcional, reemplaza la plantilla)', type: 'textarea', max: 20000, full: true }
-      ], onSubmit: async function (d, m, form) {
+      ], after: function (form) { form.elements.dni.multiple = true; form.elements.otros.multiple = true; }, onSubmit: async function (d, m, form) {
         var file = form.elements.archivo.files[0]; delete d.archivo; if (file) d.base64 = await fileToB64(file);
+        d.anexos = [];
+        var grupos = [['voucher', 'Voucher de pago'], ['dni', 'DNI'], ['otros', 'Otro documento']];
+        for (var g = 0; g < grupos.length; g++) {
+          delete d[grupos[g][0]];
+          var fs = form.elements[grupos[g][0]].files;
+          for (var i = 0; i < fs.length; i++) d.anexos.push({ t: grupos[g][1], base64: await acImg(fs[i]) });
+        }
+        if (d.anexos.length > 8) throw new Error('Máximo 8 imágenes');
         await api('acuerdoSave', d); toast('Acuerdo publicado', 'ok'); route('acuerdos');
       } });
     } catch (e) { fail(e); }
