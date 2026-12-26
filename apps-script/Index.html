@@ -5353,11 +5353,12 @@ async function acImg(file) {
   var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.8).split(',')[1];
 }
-async function acVer(action, a, final, onAccept) {
+async function acVer(action, a, final, onAccept, previo, onPublicar) {
   try {
-    var f = await api(action, { id: a.id, final: final }), bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    var f = previo || await api(action, { id: a.id, final: final }), bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     var firmar = onAccept ? '<hr><label class="chk"><input type="checkbox" data-ok> He leído todo el documento y lo acepto libremente</label><label class="f"><span class="lt">Confirme con su clave de 6 dígitos</span><input type="password" inputmode="numeric" maxlength="6" data-pin></label><button class="btn btn-primary" data-si>✔ Acepto el acuerdo</button>' : '';
-    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + (f.anexos ? '<h4>Anexos</h4><div class="pdfv" data-anx data-noico></div><button class="btn btn-sm" data-dla>⬇ Descargar anexos</button>' : '') + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' });
+    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + (f.anexos ? '<h4>Anexos</h4><div class="pdfv" data-anx data-noico></div><button class="btn btn-sm" data-dla>⬇ Descargar anexos</button>' : '') + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') });
+    if (onPublicar) $('[data-pub]', m.el).onclick = async function () { this.disabled = true; try { await onPublicar(); m.close(); } catch (e) { fail(e); this.disabled = false; } };
     $('[data-dl]', m.el).onclick = function () { downloadB64(f.nombre, f.base64, 'application/pdf'); };
     renderPdf($('.pdfv', m.el), arr).catch(function () {});
     if (f.anexos) {
@@ -5388,13 +5389,14 @@ PAGES.acuerdos = async function (box) {
   $$('[data-x]', box).forEach(function (b) { b.onclick = async function () { if (!window.confirm('¿Anular este acuerdo?')) return; try { await api('acuerdoAnular', { id: r[+b.dataset.x].id }); route('acuerdos'); } catch (e) { fail(e); } }; });
   $('[data-new]', box).onclick = async function () {
     try {
-      var cl = await clientOpts('');
-      formModal({ title: 'Nuevo acuerdo', sub: 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: 'Crear y publicar', fields: [
+      var cl = await clientOpts(''), po = await projOpts();
+      formModal({ title: 'Nuevo acuerdo', sub: 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: '👁 Vista previa', fields: [
         { k: 'idCliente', l: 'Cliente', type: 'select', opts: cl, req: true, full: true },
+        { k: 'idProyecto', l: 'Proyecto', type: 'select', opts: po, req: true, full: true },
         { k: 'dias', l: 'Plazo para aceptar: días', type: 'number', def: 2 }, { k: 'horas', l: 'más horas', type: 'number', def: 0 },
         { k: 'titulo', l: 'Título (opcional)', full: true, max: 150 },
         { k: 'archivo', l: 'PDF propio (opcional)', type: 'file', accept: 'application/pdf', full: true },
-        { k: 'voucher', l: '📎 Voucher de pago (imagen)', type: 'file', accept: 'image/*' },
+        { k: 'voucher', l: '📎 Voucher de pago (imagen): el OCR completa los datos', type: 'file', accept: 'image/*' },
         { k: 'dni', l: '📎 DNI (puede elegir ambas caras)', type: 'file', accept: 'image/*' },
         { k: 'otros', l: '📎 Otras imágenes', type: 'file', accept: 'image/*', full: true },
         { k: 'propietaria', l: 'Propietaria(o)' }, { k: 'dniPropietaria', l: 'DNI propietaria(o)' },
@@ -5402,7 +5404,19 @@ PAGES.acuerdos = async function (box) {
         { k: 'fechaEntrega', l: 'Fecha de la entrega', type: 'date' }, { k: 'operacion', l: 'N.º de operación' },
         { k: 'fechaLimite', l: 'Fecha límite de devolución', type: 'date' }, { k: 'cuenta', l: 'Banco, tipo de cuenta, N.º y CCI', full: true },
         { k: 'texto', l: 'Texto propio (opcional, reemplaza la plantilla)', type: 'textarea', max: 20000, full: true }
-      ], after: function (form) { form.elements.dni.multiple = true; form.elements.otros.multiple = true; }, onSubmit: async function (d, m, form) {
+      ], after: function (form) {
+        form.elements.dni.multiple = true; form.elements.otros.multiple = true;
+        form.elements.voucher.addEventListener('change', async function () {
+          var file = this.files[0], er = $('.err', form); if (!file) return;
+          try {
+            var v = await voucherRead(file, function (t) { er.textContent = t; }), k = v.campos || {};
+            if (k.monto) form.elements.importe.value = k.monto;
+            if (k.numeroOperacion) form.elements.operacion.value = k.numeroOperacion;
+            if (k.fecha) form.elements.fechaEntrega.value = k.fecha;
+            er.textContent = ''; toast(k.monto || k.numeroOperacion || k.fecha ? 'Voucher leído: revise importe, operación y fecha' : 'No se pudo leer el voucher; complete los datos', k.monto ? 'ok' : 'err');
+          } catch (e) { er.textContent = e.message || String(e); }
+        });
+      }, onSubmit: async function (d, m, form) {
         var file = form.elements.archivo.files[0]; delete d.archivo; if (file) d.base64 = await fileToB64(file);
         d.anexos = [];
         var grupos = [['voucher', 'Voucher de pago'], ['dni', 'DNI'], ['otros', 'Otro documento']];
@@ -5412,7 +5426,9 @@ PAGES.acuerdos = async function (box) {
           for (var i = 0; i < fs.length; i++) d.anexos.push({ t: grupos[g][1], base64: await acImg(fs[i]) });
         }
         if (d.anexos.length > 8) throw new Error('Máximo 8 imágenes');
-        await api('acuerdoSave', d); toast('Acuerdo publicado', 'ok'); route('acuerdos');
+        var f = await api('acuerdoPreview', d);
+        acVer(null, { titulo: f.titulo }, false, null, f, async function () { await api('acuerdoSave', d); m.close(); toast('Acuerdo publicado', 'ok'); route('acuerdos'); });
+        return false;
       } });
     } catch (e) { fail(e); }
   };
