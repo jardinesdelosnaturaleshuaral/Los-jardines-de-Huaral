@@ -3294,18 +3294,72 @@ function apiAcuerdoSave(user, p) {
   audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
   return rec.ID_ACUERDO;
 }
+// Ventas y separaciones activas del cliente (todas sus fichas con el mismo DNI): son las que se pueden liberar al devolver el dinero.
+function acOperaciones(idCliente) {
+  var c = findOne('CLIENTES', 'ID_CLIENTE', idCliente); if (!c) return [];
+  var dni = normDni(c.DNI), ids = {}; ids[c.ID_CLIENTE] = 1;
+  if (dni.length >= 6) readAll('CLIENTES').forEach(function (x) { if (normDni(x.DNI) === dni) ids[x.ID_CLIENTE] = 1; });
+  var ventas = readAll('VENTAS').filter(function (v) { return ids[v.ID_CLIENTE] && v.ESTADO_VENTA !== 'ANULADA'; });
+  var seps = readAll('SEPARACIONES').filter(function (s) { return ids[s.ID_CLIENTE] && (s.ESTADO === 'PENDIENTE' || s.ESTADO === 'CONFIRMADA'); });
+  return ventas.map(function (v) { return { tipo: 'VENTA', id: v.ID_VENTA, codigo: v.CODIGO_VENTA, idLote: v.ID_LOTE, idProyecto: v.ID_PROYECTO, reg: v }; })
+    .concat(seps.map(function (s) { return { tipo: 'SEPARACION', id: s.ID_SEPARACION, codigo: s.CODIGO_SEPARACION, idLote: s.ID_LOTE, idProyecto: s.ID_PROYECTO, reg: s }; }));
+}
+function apiAcuerdoLotes(user, p) {
+  var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40)); if (!a) throw new Error('Acuerdo no encontrado');
+  var lm = mapBy('LOTES', 'ID_LOTE'), pm = mapBy('PROYECTOS', 'ID_PROYECTO');
+  return acOperaciones(a.ID_CLIENTE).map(function (o) {
+    var l = lm[o.idLote] || {};
+    return { id: o.id, tipo: o.tipo, codigo: o.codigo, lote: l.CODIGO_LOTE || '', proyecto: (pm[o.idProyecto] || {}).NOMBRE || '', marcado: o.idProyecto === a.ID_PROYECTO };
+  });
+}
+// Anula la venta o separación y devuelve el lote a DISPONIBLE. El historial (pagos, documentos) se conserva. Llamar dentro de withLock.
+function acLiberar(user, o, motivo) {
+  var aviso = '';
+  if (o.tipo === 'VENTA') {
+    var com = findOne('COMISIONES', 'ID_VENTA', o.id);
+    updateObj('VENTAS', 'ID_VENTA', o.id, { ESTADO_VENTA: 'ANULADA', FECHA_ANULACION: nowStr(), MOTIVO_ANULACION: motivo });
+    if (com) {
+      if (com.ESTADO === 'PAGADA' || com.ID_LIQUIDACION) aviso = 'La comisión de ' + o.codigo + ' ya estaba liquidada y no se modificó.';
+      else updateObj('COMISIONES', 'ID_COMISION', com.ID_COMISION, { ESTADO: 'ANULADA' });
+    }
+    // La separación que dio origen a la venta ya figura como CONVERTIDA y no bloquea el lote.
+  } else {
+    updateObj('SEPARACIONES', 'ID_SEPARACION', o.id, { ESTADO: 'ANULADA', FECHA_CAMBIO_ESTADO: nowStr(), MOTIVO_ESTADO: motivo });
+  }
+  var ocupado = readAll('VENTAS').some(function (v) { return v.ID_LOTE === o.idLote && v.ESTADO_VENTA !== 'ANULADA'; }) ||
+    readAll('SEPARACIONES').some(function (s) { return s.ID_LOTE === o.idLote && s.ESTADO === 'CONFIRMADA'; });
+  var lot = findOne('LOTES', 'ID_LOTE', o.idLote);
+  if (!ocupado && lot && (lot.ESTADO === 'VENDIDO' || lot.ESTADO === 'SEPARADO')) updateObj('LOTES', 'ID_LOTE', lot.ID_LOTE, { ESTADO: 'DISPONIBLE', FECHA_ESTADO: nowStr() });
+  logActivity(o.reg.ID_VENDEDOR, 'CANCELACION', 'Devolución de dinero, anulada ' + o.codigo, { cli: o.reg.ID_CLIENTE, proj: o.idProyecto, lot: o.idLote, op: o.id }, { origen: 'AUTOMATICO', key: 'DEVOL|' + o.id });
+  audit(user, 'DEVOLUCION_LIBERAR', o.tipo, o.id, motivo);
+  return aviso;
+}
 // Voucher de la devolución: se guarda aparte y el PDF lo muestra como hoja final, sin alterar lo aceptado.
+// Si el administrador marca lotes, sus ventas/separaciones se anulan y los lotes vuelven a estar disponibles.
 function apiAcuerdoDevolucion(user, p) {
   if (headers(AC).indexOf('ID_DEVOLUCION') < 0) initSheets();
   var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40));
   if (!a || a.ESTADO !== 'ACEPTADO') throw new Error('Solo se registra la devolución de un acuerdo aceptado');
   var bytes = Utilities.base64Decode(reqStr(p.base64, 'Voucher', 8000000));
   if (sniffMime(bytes) !== 'image/jpeg') throw new Error('El voucher debe ser una imagen');
-  var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(Utilities.newBlob(bytes, 'image/jpeg', a.ID_ACUERDO + '_devolucion.jpg'));
   var info = { op: str(p.operacion, 40), fecha: str(p.fecha, 20), registrado: nowStr() };
-  withLock(function () { updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ID_DEVOLUCION: file.getId(), DEVOLUCION_INFO: JSON.stringify(info) }); });
-  audit(user, 'ACUERDO_DEVOLUCION', 'ACUERDO', a.ID_ACUERDO, 'Op. ' + info.op + ' · archivo ' + file.getId());
-  return true;
+  var pedidos = (p.liberar || []).map(String);
+  return withLock(function () {
+    // Primero se valida todo: si algo falla no se guarda ni se cambia nada.
+    var ops = acOperaciones(a.ID_CLIENTE).filter(function (o) { return pedidos.indexOf(o.id) >= 0; });
+    if (ops.length !== pedidos.length) throw new Error('La lista de lotes cambió. Cierre la ventana y vuelva a intentar.');
+    var pagos = readAll('PAGOS');
+    ops.forEach(function (o) {
+      var pend = pagos.filter(function (g) { return (o.tipo === 'VENTA' ? g.ID_VENTA === o.id || (o.reg.ID_SEPARACION && g.ID_SEPARACION === o.reg.ID_SEPARACION) : g.ID_SEPARACION === o.id) && ['PENDIENTE DE VALIDACIÓN', 'DUPLICADO POTENCIAL', 'OBSERVADO'].indexOf(g.ESTADO_VALIDACION) >= 0; });
+      if (pend.length) throw new Error('Primero apruebe o rechace los ' + pend.length + ' voucher(s) pendientes de ' + o.codigo);
+    });
+    var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(Utilities.newBlob(bytes, 'image/jpeg', a.ID_ACUERDO + '_devolucion.jpg'));
+    updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ID_DEVOLUCION: file.getId(), DEVOLUCION_INFO: JSON.stringify(info) });
+    audit(user, 'ACUERDO_DEVOLUCION', 'ACUERDO', a.ID_ACUERDO, 'Op. ' + info.op + ' · archivo ' + file.getId());
+    var motivo = 'Devolución de dinero · acuerdo ' + a.ID_ACUERDO + (info.op ? ' · Op. ' + info.op : '');
+    var avisos = ops.map(function (o) { return acLiberar(user, o, motivo); }).filter(Boolean);
+    return { liberados: ops.length, aviso: avisos.join(' ') };
+  });
 }
 // Se oculta del sistema y del portal; la fila y los PDF quedan guardados como respaldo.
 function apiAcuerdoEliminar(user, p) {
