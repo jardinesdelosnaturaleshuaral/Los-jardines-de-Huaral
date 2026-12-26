@@ -5347,6 +5347,16 @@ function acReloj(root) {
   var iv = setInterval(tick, 1000); tick();
 }
 function acFila(a, botones) { return '<div class="cp-doc"><div><b>' + esc(a.titulo) + '</b><div class="small muted">' + (a.cliente ? esc(a.cliente) + ' · ' : '') + esc(a.estado) + (a.aceptado ? ' el ' + esc(a.aceptado) : '') + '</div>' + (a.estado === 'PENDIENTE' ? '<div class="small" data-acms="' + a.restante + '"></div>' : '') + '</div><div>' + botones + '</div></div>'; }
+// Une varios PDF (en base64) en uno solo.
+async function acUnir(lista) {
+  if (!window.PDFLib) await new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'; s.onload = res; s.onerror = function () { s.remove(); rej(new Error('No se pudo cargar el unificador de PDF. Revise su conexión.')); }; document.head.appendChild(s); });
+  var doc = await PDFLib.PDFDocument.create();
+  for (var i = 0; i < lista.length; i++) {
+    var src = await PDFLib.PDFDocument.load(lista[i]);
+    (await doc.copyPages(src, src.getPageIndices())).forEach(function (pg) { doc.addPage(pg); });
+  }
+  return doc.saveAsBase64();
+}
 async function acImg(file) {
   var img = await createImageBitmap(file), k = Math.min(1, 1300 / Math.max(img.width, img.height)), c = document.createElement('canvas');
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
@@ -5355,16 +5365,15 @@ async function acImg(file) {
 }
 async function acVer(action, a, final, onAccept, previo, onPublicar) {
   try {
-    var f = previo || await api(action, { id: a.id, final: final }), bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    var f = previo || await api(action, { id: a.id, final: final });
+    var partes = f.original ? [f.original, f.base64] : f.anexos ? [f.base64, f.anexos] : null;
+    if (partes) f = { nombre: f.nombre, base64: await acUnir(partes) };
+    var bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     var firmar = onAccept ? '<hr><label class="chk"><input type="checkbox" data-ok> He leído todo el documento y lo acepto libremente</label><label class="f"><span class="lt">Confirme con su clave de 6 dígitos</span><input type="password" inputmode="numeric" maxlength="6" data-pin></label><button class="btn btn-primary" data-si>✔ Acepto el acuerdo</button>' : '';
-    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + (f.anexos ? '<h4>Anexos</h4><div class="pdfv" data-anx data-noico></div><button class="btn btn-sm" data-dla>⬇ Descargar anexos</button>' : '') + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') });
+    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') });
     if (onPublicar) $('[data-pub]', m.el).onclick = async function () { this.disabled = true; try { await onPublicar(); m.close(); } catch (e) { fail(e); this.disabled = false; } };
     $('[data-dl]', m.el).onclick = function () { downloadB64(f.nombre, f.base64, 'application/pdf'); };
     renderPdf($('.pdfv', m.el), arr).catch(function () {});
-    if (f.anexos) {
-      renderPdf($('[data-anx]', m.el), Uint8Array.from(atob(f.anexos), function (ch) { return ch.charCodeAt(0); })).catch(function () {});
-      $('[data-dla]', m.el).onclick = function () { downloadB64('anexos.pdf', f.anexos, 'application/pdf'); };
-    }
     if (onAccept) $('[data-si]', m.el).onclick = async function () {
       var btn = this; btn.disabled = true;
       try { await api('portalAcuerdoAceptar', { id: a.id, acepta: $('[data-ok]', m.el).checked, clave: $('[data-pin]', m.el).value }); m.close(); toast('Acuerdo aceptado. Ya puede descargar su constancia.', 'ok'); onAccept(); } catch (e) { fail(e); btn.disabled = false; }
@@ -5427,6 +5436,7 @@ PAGES.acuerdos = async function (box) {
         }
         if (d.anexos.length > 8) throw new Error('Máximo 8 imágenes');
         var f = await api('acuerdoPreview', d);
+        if (d.base64 && f.anexos) { d.base64 = await acUnir([d.base64, f.anexos]); d.anexos = []; f = { titulo: f.titulo, nombre: f.nombre, base64: d.base64 }; }
         acVer(null, { titulo: f.titulo }, false, null, f, async function () { await api('acuerdoSave', d); m.close(); toast('Acuerdo publicado', 'ok'); route('acuerdos'); });
         return false;
       } });
