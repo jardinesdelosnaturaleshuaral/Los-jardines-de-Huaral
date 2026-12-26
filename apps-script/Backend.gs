@@ -3077,6 +3077,8 @@ function apiPortalData(_u, p, token) {
   readAll(DOC_SHEET).forEach(function (d) { if (d.TIPO_ENTIDAD === 'CLIENTE' && ids[d.ID_ENTIDAD] && d.ESTADO !== 'INACTIVO') docs.push({ id: d.ID_DOCUMENTO, nombre: d.NOMBRE, tipo: d.CATEGORIA, fecha: String(d.FECHA || '').substr(0, 10), venta: vm[d.ID_VENTA] ? vm[d.ID_VENTA].CODIGO_VENTA : '', enlace: !d.ID_ARCHIVO_DRIVE && d.URL ? d.URL : '' }); });
   readAll('CONTRATOS').forEach(function (k) { if (ids[k.ID_CLIENTE]) docs.push({ id: 'CTR-' + k.ID_CONTRATO, nombre: k.NOMBRE_ARCHIVO, tipo: 'CONTRATO_COMPRAVENTA', fecha: String(k.FECHA || '').substr(0, 10), venta: vm[k.ID_VENTA] ? vm[k.ID_VENTA].CODIGO_VENTA : '', enlace: '' }); });
   var e = companyInfo();
+  // pagadoReal: lo aprobado de cada lote en la moneda en que se pagó (S/ y US$ por separado) para el portal.
+  items.forEach(function (it) { it.pagadoReal = moneyBy((it.pagos || []).filter(function (x) { return x.estado === 'APROBADO'; }).map(function (x) { return { MONTO: x.monto, MONEDA: x.moneda }; }), 'MONTO'); });
   return { tc: 0, cliente: { nombre: S0.nombre, dni: S0.dni }, hoy: hoy, items: items, documentos: docs, empresa: { nombre: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), tel: e.tel, mail: e.mail, dir: e.dir } };
 }
 function apiPortalFile(_u, p, token) {
