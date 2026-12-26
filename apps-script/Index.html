@@ -3778,11 +3778,11 @@ ACT.proj = async function (el) {
 var PAGES = {}, CUR = null;
 function isAdmin() { return S.user && S.user.ROL === 'ADMIN'; }
 var MENU = {
-  ADMIN: [['dashboard', '📊', 'Dashboard'], ['calendario', '📅', 'Calendario'], ['proyectos', '🏗️', 'Proyectos'], ['lotes', '📐', 'Lotes'], ['planos', '🗺️', 'Planos de lotes'], ['vendedores', '👥', 'Vendedores y usuarios'], ['clientes', '🧑‍💼', 'Clientes'], ['separaciones', '🔖', 'Separaciones'], ['ventas', '💰', 'Ventas'], ['pagos', '🧾', 'Pagos y vouchers'], ['comisiones', '💵', 'Comisiones'], ['liquidaciones', '📑', 'Liquidaciones'], ['documentos', '🗂', 'Contratos y expedientes'], ['multimedia', '🖼️', 'Multimedia del catálogo'], ['whatsapp', '📱', 'Contactos WhatsApp'], ['control', '📈', 'Control y actividades'], ['notificaciones', '🔔', 'Notificaciones'], ['visitas', '🌐', 'Visitas web'], ['config', '⚙️', 'Configuración'], ['ia', '🧠', 'Centro de IA'], ['auditoria', '🛡️', 'Auditoría']],
+  ADMIN: [['dashboard', '📊', 'Dashboard'], ['calendario', '📅', 'Calendario'], ['proyectos', '🏗️', 'Proyectos'], ['lotes', '📐', 'Lotes'], ['planos', '🗺️', 'Planos de lotes'], ['vendedores', '👥', 'Vendedores y usuarios'], ['clientes', '🧑‍💼', 'Clientes'], ['separaciones', '🔖', 'Separaciones'], ['ventas', '💰', 'Ventas'], ['pagos', '🧾', 'Pagos y vouchers'], ['comisiones', '💵', 'Comisiones'], ['liquidaciones', '📑', 'Liquidaciones'], ['documentos', '🗂', 'Contratos y expedientes'], ['acuerdos', '✍️', 'Acuerdos'], ['multimedia', '🖼️', 'Multimedia del catálogo'], ['whatsapp', '📱', 'Contactos WhatsApp'], ['control', '📈', 'Control y actividades'], ['notificaciones', '🔔', 'Notificaciones'], ['visitas', '🌐', 'Visitas web'], ['config', '⚙️', 'Configuración'], ['ia', '🧠', 'Centro de IA'], ['auditoria', '🛡️', 'Auditoría']],
   VENDEDOR: [['dashboard', '📊', 'Inicio'], ['registro', '📝', 'Registro rápido'], ['voucher', '📷', 'Escanear voucher'], ['calendario', '📅', 'Calendario'], ['lotes', '📐', 'Lotes'], ['planos', '🗺️', 'Planos de lotes'], ['proyectos', '🏗️', 'Proyectos'], ['clientes', '🧑‍💼', 'Mis clientes'], ['separaciones', '🔖', 'Mis separaciones'], ['ventas', '💰', 'Mis ventas'], ['pagos', '🧾', 'Mis pagos'], ['comisiones', '💵', 'Mis comisiones'], ['documentos', '🗂', 'Contratos y expedientes'], ['archivos', '📁', 'Mis archivos'], ['actividades', '📈', 'Mis actividades']]
 };
 var MENU_GROUPS = {
-  ADMIN: [['Principal', ['dashboard', 'visitas', 'calendario']], ['Catálogo', ['proyectos', 'lotes', 'planos', 'multimedia']], ['Ventas', ['clientes', 'separaciones', 'ventas', 'documentos']], ['Finanzas', ['pagos', 'comisiones', 'liquidaciones']], ['Equipo', ['vendedores', 'control', 'whatsapp']], ['Sistema', ['notificaciones', 'ia', 'auditoria', 'config']]],
+  ADMIN: [['Principal', ['dashboard', 'visitas', 'calendario']], ['Catálogo', ['proyectos', 'lotes', 'planos', 'multimedia']], ['Ventas', ['clientes', 'separaciones', 'ventas', 'documentos', 'acuerdos']], ['Finanzas', ['pagos', 'comisiones', 'liquidaciones']], ['Equipo', ['vendedores', 'control', 'whatsapp']], ['Sistema', ['notificaciones', 'ia', 'auditoria', 'config']]],
   VENDEDOR: [['Principal', ['dashboard', 'registro', 'voucher', 'calendario']], ['Catálogo', ['proyectos', 'lotes', 'planos']], ['Mis ventas', ['clientes', 'separaciones', 'ventas', 'documentos']], ['Finanzas', ['pagos', 'comisiones']], ['Mi trabajo', ['actividades', 'archivos']]]
 };
 function navHtml(m, role, item) {
@@ -5210,6 +5210,7 @@ function cpPlan(pl) {
 async function portalLoad(quiet) {
   var d = await api('portalData', {}, quiet); S.portal = { nombre: d.cliente.nombre, d: d };
   var first = esc(String(d.cliente.nombre || '').split(' ')[0]), h = '<div class="cp-hi"><h2>Hola, ' + first + ' 👋</h2><p class="muted">' + (d.items.length ? 'Tienes <b>' + d.items.length + (d.items.length === 1 ? ' lote' : ' lotes') + '</b> con nosotros.' : 'Aún no tienes lotes registrados.') + '</p></div>';
+  h += '<div id="cp-acu"></div>';
   d.items.forEach(function (it, i) {
     var l = it.lote, pct = it.total ? Math.min(100, Math.round(it.pagado / it.total * 100)) : 0, paid = it.estado === 'PAGADO';
     h += '<section class="card cp-card"><div class="cp-top"><div><small class="muted">' + esc(l.proyecto) + '</small><h3>Lote ' + esc(l.codigo) + (l.manzana ? ' · Mz ' + esc(l.manzana) : '') + '</h3><span class="muted small">' + (l.area ? fmtN(l.area, 2) + ' m² · ' : '') + esc(l.ubicacion) + '</span></div>' + badge(it.estado) + '</div>';
@@ -5227,6 +5228,7 @@ async function portalLoad(quiet) {
   if (d.documentos.length) h += '<section class="card cp-card"><h3>📄 Mis documentos</h3>' + d.documentos.map(function (x) { return '<div class="cp-doc"><div><b>' + esc(x.nombre) + '</b><div class="small muted">' + esc(docCat('CLIENTE', x.tipo)) + (x.venta ? ' · ' + esc(x.venta) : '') + ' · ' + esc(cpDate(x.fecha)) + '</div></div><button class="btn btn-sm" data-cpdoc="' + esc(x.id) + '">' + (x.enlace ? '🔗 Abrir' : '📄 Ver') + '</button></div>'; }).join('') + '</section>';
   var e = d.empresa; h += '<p class="small muted center cp-foot">' + esc(e.nombre) + (e.tel ? ' · ' + esc(e.tel) : '') + (e.mail ? ' · ' + esc(e.mail) : '') + '<br>¿Ves algún dato incorrecto? Escríbele a tu asesor.</p>';
   portalShell(h);
+  cpAcuerdos();
   $$('[data-cpt]').forEach(function (b) { b.onclick = function () { var card = b.closest('.cp-card'); $$('[data-cpt]', card).forEach(function (x) { x.classList.toggle('on', x === b); }); $$('[data-cpp]', card).forEach(function (pn) { pn.hidden = pn.dataset.cpp !== b.dataset.cpt; }); }; });
   $$('[data-cpmore]').forEach(function (b) { b.onclick = function () { $$('.cp-more', b.closest('.cp-pane')).forEach(function (r) { r.classList.remove('cp-more'); }); b.remove(); }; });
   $$('[data-cprec]').forEach(function (b) { b.onclick = function () { paymentReceiptPdf(b.dataset.cprec, 'portalReceipt'); }; });
@@ -5336,6 +5338,63 @@ function docsDialog(ent) {
   load();
 }
 /* Página de expedientes: el administrador ve todos; el vendedor ve su propio expediente y los de sus clientes */
+/* ---------------------------------------------------------------- acuerdos */
+function acTiempo(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 86400) + 'd ' + Math.floor(s % 86400 / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm ' + (s % 60) + 's'; }
+function acReloj(root) {
+  var t0 = Date.now(), els = $$('[data-acms]', root); if (!els.length) return;
+  var tick = function () { if (!els[0].isConnected) return clearInterval(iv); els.forEach(function (e) { var r = +e.dataset.acms - (Date.now() - t0); e.textContent = r > 0 ? '⏳ ' + acTiempo(r) : 'Plazo vencido'; }); };
+  var iv = setInterval(tick, 1000); tick();
+}
+function acFila(a, botones) { return '<div class="cp-doc"><div><b>' + esc(a.titulo) + '</b><div class="small muted">' + (a.cliente ? esc(a.cliente) + ' · ' : '') + esc(a.estado) + (a.aceptado ? ' el ' + esc(a.aceptado) : '') + '</div>' + (a.estado === 'PENDIENTE' ? '<div class="small" data-acms="' + a.restante + '"></div>' : '') + '</div><div>' + botones + '</div></div>'; }
+async function acVer(action, a, final, onAccept) {
+  try {
+    var f = await api(action, { id: a.id, final: final }), bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    var firmar = onAccept ? '<hr><label class="chk"><input type="checkbox" data-ok> He leído todo el documento y lo acepto libremente</label><label class="f"><span class="lt">Confirme con su clave de 6 dígitos</span><input type="password" inputmode="numeric" maxlength="6" data-pin></label><button class="btn btn-primary" data-si>✔ Acepto el acuerdo</button>' : '';
+    var m = modal({ title: a.titulo, size: 'w', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' });
+    $('[data-dl]', m.el).onclick = function () { downloadB64(f.nombre, f.base64, 'application/pdf'); };
+    renderPdf($('.pdfv', m.el), arr).catch(function () {});
+    if (onAccept) $('[data-si]', m.el).onclick = async function () {
+      var btn = this; btn.disabled = true;
+      try { await api('portalAcuerdoAceptar', { id: a.id, acepta: $('[data-ok]', m.el).checked, clave: $('[data-pin]', m.el).value }); m.close(); toast('Acuerdo aceptado. Ya puede descargar su constancia.', 'ok'); onAccept(); } catch (e) { fail(e); btn.disabled = false; }
+    };
+  } catch (e) { fail(e); }
+}
+async function cpAcuerdos() {
+  var host = $('#cp-acu'); if (!host) return;
+  try {
+    var r = await api('portalAcuerdos', {}, true); if (!r.length) return;
+    host.innerHTML = '<section class="card cp-card"><h3>✍️ Acuerdos por revisar</h3>' + r.map(function (a, i) { return acFila(a, '<button class="btn btn-sm" data-av="' + i + '">Leer' + (a.estado === 'PENDIENTE' ? ' y aceptar' : '') + '</button>' + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm btn-primary" data-af="' + i + '">Constancia</button>' : '')); }).join('') + '</section>';
+    $$('[data-av]', host).forEach(function (b) { var a = r[+b.dataset.av]; b.onclick = function () { acVer('portalAcuerdoFile', a, false, a.estado === 'PENDIENTE' ? cpAcuerdos : null); }; });
+    $$('[data-af]', host).forEach(function (b) { b.onclick = function () { acVer('portalAcuerdoFile', r[+b.dataset.af], true); }; });
+    acReloj(host);
+  } catch (e) { fail(e); }
+}
+PAGES.acuerdos = async function (box) {
+  var r = await api('acuerdosList', {});
+  box.innerHTML = '<div class="card"><button class="btn btn-primary" data-new>＋ Nuevo acuerdo</button>' + (r.length ? r.map(function (a, i) { return acFila(a, '<button class="btn btn-sm" data-v="' + i + '">Ver</button>' + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm btn-primary" data-f="' + i + '">Constancia</button>' : '') + (a.estado === 'PENDIENTE' || a.estado === 'VENCIDO' ? ' <button class="btn btn-sm btn-danger" data-x="' + i + '">Anular</button>' : '')); }).join('') : '<p class="muted">Aún no hay acuerdos.</p>') + '</div>';
+  $$('[data-v]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.v], false); }; });
+  $$('[data-f]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.f], true); }; });
+  $$('[data-x]', box).forEach(function (b) { b.onclick = async function () { if (!window.confirm('¿Anular este acuerdo?')) return; try { await api('acuerdoAnular', { id: r[+b.dataset.x].id }); route('acuerdos'); } catch (e) { fail(e); } }; });
+  $('[data-new]', box).onclick = async function () {
+    try {
+      var cl = await clientOpts('');
+      formModal({ title: 'Nuevo acuerdo', sub: 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: 'Crear y publicar', fields: [
+        { k: 'idCliente', l: 'Cliente', type: 'select', opts: cl, req: true, full: true },
+        { k: 'dias', l: 'Plazo para aceptar: días', type: 'number', def: 2 }, { k: 'horas', l: 'más horas', type: 'number', def: 0 },
+        { k: 'titulo', l: 'Título (opcional)', full: true, max: 150 },
+        { k: 'archivo', l: 'PDF propio (opcional)', type: 'file', accept: 'application/pdf', full: true },
+        { k: 'propietaria', l: 'Propietaria(o)' }, { k: 'dniPropietaria', l: 'DNI propietaria(o)' },
+        { k: 'importe', l: 'Importe recibido S/', type: 'number' }, { k: 'retencion', l: 'Retención S/', type: 'number', def: 0 },
+        { k: 'fechaEntrega', l: 'Fecha de la entrega', type: 'date' }, { k: 'operacion', l: 'N.º de operación' },
+        { k: 'fechaLimite', l: 'Fecha límite de devolución', type: 'date' }, { k: 'cuenta', l: 'Banco, tipo de cuenta, N.º y CCI', full: true },
+        { k: 'texto', l: 'Texto propio (opcional, reemplaza la plantilla)', type: 'textarea', max: 20000, full: true }
+      ], onSubmit: async function (d, m, form) {
+        var file = form.elements.archivo.files[0]; delete d.archivo; if (file) d.base64 = await fileToB64(file);
+        await api('acuerdoSave', d); toast('Acuerdo publicado', 'ok'); route('acuerdos');
+      } });
+    } catch (e) { fail(e); }
+  };
+};
 PAGES.documentos = function (box) {
   var A = isAdmin();
   CUR = ListView(box, {
