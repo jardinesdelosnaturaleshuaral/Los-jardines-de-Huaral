@@ -3114,3 +3114,84 @@ function apiPortalVoucher(_u, p, token) {
   audit(null, 'PORTAL_VOUCHER', 'PAGO', g.ID_PAGO, S0.dni);
   return { nombre: 'Voucher ' + (g.BANCO || '') + ' ' + String(g.FECHA_OPERACION || '').substr(0, 10), mime: (c && c.MIME) || blob.getContentType() || 'image/jpeg', base64: Utilities.base64Encode(bytes) };
 }
+// ---------------------------------------------------------------- acuerdos con aceptación del cliente
+var AC = 'ACUERDOS';
+function acEsc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function acHash(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+function acPdf(titulo, texto, constancia) {
+  var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify"><h2 style="text-align:center">' + acEsc(titulo) + '</h2><div style="white-space:pre-wrap">' + acEsc(texto) + '</div>' +
+    (constancia ? '<hr><h3>CONSTANCIA DE CONSENTIMIENTO ELECTRÓNICO</h3><div style="white-space:pre-wrap">' + acEsc(constancia) + '</div>' : '') + '</body></html>';
+  return Utilities.newBlob(h, 'text/html', 'a.html').getAs('application/pdf');
+}
+function acPlantilla(c, p) {
+  var imp = num(p.importe), ret = num(p.retencion), dev = imp - ret;
+  if (!(imp > 0) || ret < 0 || dev <= 0) throw new Error('Revise el importe recibido y la retención');
+  var m = function (n) { return 'S/ ' + n.toFixed(2); };
+  var prop = reqStr(p.propietaria, 'Propietaria(o)', 120), dniP = reqStr(p.dniPropietaria, 'DNI de la propietaria(o)', 15);
+  return 'Celebran: ' + prop + ', DNI ' + dniP + ' (LA PROPIETARIA); y ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ' (LA BENEFICIARIA).\n\n' +
+    'PRIMERA. ANTECEDENTES: LA BENEFICIARIA entregó ' + m(imp) + ' a cuenta de la adquisición de un lote, el ' + reqStr(p.fechaEntrega, 'Fecha de la entrega', 20) + ', operación N.º ' + reqStr(p.operacion, 'N.º de operación', 40) + '.\n\n' +
+    'SEGUNDA. MUTUO DISENSO: Las partes dejan sin efecto la operación (art. 1313 del Código Civil). LA BENEFICIARIA no conserva derecho sobre el lote.\n\n' +
+    'TERCERA. LIQUIDACIÓN: Recibido ' + m(imp) + '. Retención por gastos ' + m(ret) + '. A devolver ' + m(dev) + '. LA BENEFICIARIA acepta el descuento de forma libre y expresa.\n\n' +
+    'CUARTA. DEVOLUCIÓN: LA PROPIETARIA abonará ' + m(dev) + ' a más tardar el ' + reqStr(p.fechaLimite, 'Fecha límite de pago', 20) + ' en: ' + reqStr(p.cuenta, 'Cuenta de destino', 200) + ', asumiendo las comisiones bancarias. El pago se acredita con la constancia bancaria.\n\n' +
+    'QUINTA. TRANSACCIÓN: Conforme a los arts. 1302 a 1304 del Código Civil, cumplido el pago íntegro las partes se otorgan finiquito y renuncian a reclamos civiles sobre este asunto. No alcanza derechos irrenunciables (Ley 29571) ni la acción penal. La aceptación no constituye constancia de haber recibido el dinero.\n\n' +
+    'SEXTA. INCUMPLIMIENTO: Vencido el plazo sin pago, hay mora automática (art. 1333, num. 1), con intereses legales, y la renuncia no surte efecto.';
+}
+function acEstado(a) { return a.ESTADO === 'PENDIENTE' && Date.now() > num(a.VENCE) ? 'VENCIDO' : a.ESTADO; }
+function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente: nombre || '', estado: acEstado(a), restante: Math.max(0, num(a.VENCE) - Date.now()), aceptado: String(a.ACEPTADO_FECHA || '') }; }
+function acArchivo(a, final) {
+  var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
+  var f = DriveApp.getFileById(id);
+  return { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
+}
+function apiAcuerdoSave(user, p) {
+  var c = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.idCliente, 'Cliente', 40)); if (!c) throw new Error('Cliente no encontrado');
+  var horas = Math.floor(num(p.dias)) * 24 + Math.floor(num(p.horas)); if (!(horas > 0 && horas <= 8760)) throw new Error('Indique el plazo en días u horas');
+  var titulo = str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL';
+  var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, TITULO: titulo, TEXTO: '', VENCE: Date.now() + horas * 3600000, ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
+  var blob;
+  if (p.base64) {
+    var bytes = Utilities.base64Decode(p.base64);
+    if (sniffMime(bytes) !== 'application/pdf') throw new Error('El archivo no es un PDF válido');
+    if (bytes.length > APP.MAX_FILE_BYTES) throw new Error('El PDF es demasiado grande');
+    blob = Utilities.newBlob(bytes, 'application/pdf');
+  } else {
+    rec.TEXTO = str(p.texto, 20000) || acPlantilla(c, p);
+    blob = acPdf(titulo, rec.TEXTO);
+  }
+  var file = docFolder('CLIENTE', c.ID_CLIENTE).createFile(blob.setName(rec.ID_ACUERDO + '.pdf'));
+  rec.ID_ARCHIVO_DRIVE = file.getId(); rec.HASH = acHash(file.getBlob().getBytes());
+  withLock(function () { appendObj(AC, rec); });
+  audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
+  return rec.ID_ACUERDO;
+}
+function apiAcuerdosList() { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO); }).reverse(); }
+function apiAcuerdoFile(user, p) { var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40)); if (!a) throw new Error('No encontrado'); return acArchivo(a, p.final); }
+function apiAcuerdoAnular(user, p) {
+  withLock(function () {
+    var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40)); if (!a || a.ESTADO !== 'PENDIENTE') throw new Error('Solo se anulan acuerdos no aceptados');
+    updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ANULADO' });
+  });
+  audit(user, 'ACUERDO_ANULAR', 'ACUERDO', str(p.id, 40), '');
+  return true;
+}
+function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO') throw new Error('Documento no disponible'); return a; }
+function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO'; }).map(function (a) { return acOut(a); }).reverse(); }
+function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
+function apiPortalAcuerdoAceptar(_u, p, token) {
+  var S0 = portalSession(token), pin = String(p.clave || '').replace(/\D/g, '');
+  var cache = CacheService.getScriptCache(), fk = 'ACF_' + sha256Hex(S0.dni).substr(0, 24), fails = Number(cache.get(fk) || 0);
+  if (p.acepta !== true) throw new Error('Debe marcar la casilla de conformidad');
+  if (fails >= 5) throw new Error('Demasiados intentos. Espere 15 minutos.');
+  withLock(function () {
+    var a = acPropio(S0, p.id), c = S0.fichas.filter(function (x) { return x.ID_CLIENTE === a.ID_CLIENTE; })[0];
+    if (acEstado(a) !== 'PENDIENTE') throw new Error('Este documento ya fue aceptado o su plazo venció');
+    if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
+    var fecha = nowStr();
+    var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH;
+    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons) : acPdf('Constancia de aceptación', a.TITULO, cons);
+    var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
+    updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
+    audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
+  });
+  return true;
+}
