@@ -44,6 +44,7 @@ function routes() {
   acuerdoFile: { roles: [A], fn: apiAcuerdoFile },
   acuerdoEliminar: { roles: [A], fn: apiAcuerdoEliminar },
   acuerdoDevolucion: { roles: [A], fn: apiAcuerdoDevolucion },
+  acuerdoLotes: { roles: [A], fn: apiAcuerdoLotes },
   acuerdoAnular: { roles: [A], fn: apiAcuerdoAnular },
   // ---- sesión
   logout: { roles: BOTH, fn: apiLogout },
