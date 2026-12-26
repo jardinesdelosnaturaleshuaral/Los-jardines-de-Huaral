@@ -5620,7 +5620,7 @@ PAGES.acuerdos = async function (box) {
     acReloj(box); return;
   }
   var r = await api('acuerdosList', {});
-  box.innerHTML = '<div class="card"><button class="btn btn-primary" data-new>＋ Nuevo acuerdo</button>' + (r.length ? r.map(function (a, i) { return acFila(a, '<button class="btn btn-sm" data-v="' + i + '">Ver</button>' + (a.porFirmar ? ' <button class="btn btn-sm btn-primary" data-firmar="' + i + '">✍️ Firmar</button>' : '') + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm btn-primary" data-f="' + i + '">Constancia</button>' : '') + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm" data-dev="' + i + '">💸 ' + (a.devuelto ? 'Cambiar voucher' : 'Subir voucher de devolución') + '</button>' : '') + ' <button class="btn btn-sm btn-danger" data-x="' + i + '">🗑 Eliminar</button>'); }).join('') : '<p class="muted">Aún no hay acuerdos.</p>') + '</div>';
+  box.innerHTML = '<div class="card"><button class="btn btn-primary" data-new>＋ Nuevo acuerdo</button>' + (r.length ? r.map(function (a, i) { return acFila(a, '<button class="btn btn-sm" data-v="' + i + '">Ver</button>' + (a.porFirmar ? ' <button class="btn btn-sm btn-primary" data-firmar="' + i + '">✍️ Firmar</button>' : '') + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm btn-primary" data-f="' + i + '">Constancia</button>' : '') + (a.estado === 'ACEPTADO' ? ' <button class="btn btn-sm" data-dev="' + i + '">💸 ' + (a.devuelto ? 'Cambiar voucher' : 'Subir voucher de devolución') + '</button>' : '') + (a.editar ? ' <button class="btn btn-sm" data-ed="' + i + '">✏️ Editar</button>' : '') + ' <button class="btn btn-sm btn-danger" data-x="' + i + '">🗑 Eliminar</button>'); }).join('') : '<p class="muted">Aún no hay acuerdos.</p>') + '</div>';
   $$('[data-v]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.v], false); }; });
   $$('[data-f]', box).forEach(function (b) { b.onclick = function () { acVer('acuerdoFile', r[+b.dataset.f], true); }; });
   $$('[data-firmar]', box).forEach(function (b) { b.onclick = function () { acFirmar(r[+b.dataset.firmar]); }; });
@@ -5648,12 +5648,12 @@ PAGES.acuerdos = async function (box) {
     } });
   }; });
   $$('[data-x]', box).forEach(function (b) { b.onclick = async function () { var a = r[+b.dataset.x]; if (!await ask({ title: 'Eliminar acuerdo', html: '¿Eliminar el acuerdo de <b>' + esc(a.cliente) + '</b>?' + (a.estado === 'ACEPTADO' ? '<br><span class="small muted">El cliente ya lo aceptó.</span>' : ''), danger: true, ok: 'Eliminar' })) return; try { await api('acuerdoEliminar', { id: a.id }); toast('Acuerdo eliminado', 'ok'); route('acuerdos'); } catch (e) { fail(e); } }; });
-  $('[data-new]', box).onclick = async function () {
+  async function acForm(ed) {
     try {
       var cl = await clientOpts(''), po = await projOpts();
       var fir = await api('acuerdoFirmantes', {}), cls = await api('clientsLite', {});
       var us = fir.usuarios.map(function (u) { return { v: u.id, l: u.nombre + ' (' + u.rol + ')' }; });
-      formModal({ title: 'Nuevo acuerdo', sub: 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: '👁 Vista previa', fields: [
+      formModal({ title: ed ? 'Editar acuerdo' : 'Nuevo acuerdo', values: ed || {}, sub: ed ? 'Corrija los datos y vuelva a adjuntar el PDF o las imágenes. Al publicar reemplaza al anterior y se firma de nuevo.' : 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: '👁 Vista previa', fields: [
         { k: 'idCliente', l: 'Cliente', type: 'select', opts: cl, req: true, full: true },
         { k: 'idProyecto', l: 'Proyecto', type: 'select', opts: po, req: true, full: true },
         { k: 'idFirmaProp', l: 'Usuario que firma como propietaria(o)', type: 'select', opts: us, def: fir.yo, req: true },
@@ -5680,6 +5680,7 @@ PAGES.acuerdos = async function (box) {
         function ponerDni() { var u = fir.usuarios.filter(function (x) { return x.id === form.elements.idFirmaVend.value; })[0]; form.elements.dniVendedor.value = (u && u.dni) || ''; }
         form.elements.idFirmaVend.addEventListener('change', ponerDni);
         ponerDni();
+        if (ed && ed.dniVendedor) form.elements.dniVendedor.value = ed.dniVendedor;
         form.elements.voucher.addEventListener('change', async function () {
           var file = this.files[0], er = $('.err', form); if (!file) return;
           try {
@@ -5707,11 +5708,13 @@ PAGES.acuerdos = async function (box) {
         d.base64 = await acSellar(pdf, f.membrete);
         if (!f.membrete.logo) toast('No se encontró el logo: súbalo en Configuración (PNG o JPG)', 'err');
         f = { titulo: f.titulo, nombre: f.nombre, base64: d.base64 };
-        acVer(null, { titulo: f.titulo }, false, null, f, async function () { await api('acuerdoSave', d); m.close(); toast('Acuerdo publicado', 'ok'); route('acuerdos'); });
+        acVer(null, { titulo: f.titulo }, false, null, f, async function () { if (ed) d.reemplaza = ed.id; await api('acuerdoSave', d); m.close(); toast(ed ? 'Acuerdo actualizado: falta que vuelvan a firmarlo' : 'Acuerdo publicado', 'ok'); route('acuerdos'); });
         return false;
       } });
     } catch (e) { fail(e); }
-  };
+  }
+  $('[data-new]', box).onclick = function () { acForm(); };
+  $$('[data-ed]', box).forEach(function (b) { b.onclick = function () { acForm(r[+b.dataset.ed].editar); }; });
 };
 PAGES.documentos = function (box) {
   var A = isAdmin();
