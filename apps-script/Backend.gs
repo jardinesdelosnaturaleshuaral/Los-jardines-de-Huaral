@@ -3118,11 +3118,33 @@ function apiPortalVoucher(_u, p, token) {
 var AC = 'ACUERDOS';
 function acEsc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function acHash(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+// Lee ancho y alto de un JPG o PNG para ajustar cada imagen a su recuadro sin deformarla.
+function acMedidas(bytes) {
+  function b(i) { return bytes[i] & 255; }
+  function n(i) { return b(i) * 256 + b(i + 1); }
+  if (b(0) === 0x89) return { w: n(16) * 65536 + n(18), h: n(20) * 65536 + n(22) };
+  for (var i = 2; i + 9 < bytes.length;) {
+    if (b(i) !== 255) { i++; continue; }
+    var m = b(i + 1);
+    if (m >= 192 && m <= 207 && m !== 196 && m !== 200 && m !== 204) return { w: n(i + 7), h: n(i + 5) };
+    if (m === 255) { i++; continue; }
+    i += 2 + n(i + 2);
+  }
+  return { w: 3, h: 4 };
+}
+// Anexos en 2 columnas, 4 por página.
 function acAnexosHtml(list) {
-  return list.map(function (x, i) {
-    var b = x.blob;
-    return '<div style="page-break-before:always;text-align:center"><h3>ANEXO ' + (i + 1) + ': ' + acEsc(x.t) + '</h3><img style="max-width:520px;max-height:760px" src="data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) + '"></div>';
-  }).join('');
+  var W = 250, H = 320, html = '';
+  var celdas = list.map(function (x, i) {
+    var bytes = x.blob.getBytes(), d = acMedidas(bytes), k = Math.min(W / d.w, H / d.h);
+    return '<td width="50%" style="width:50%;vertical-align:top;text-align:center;border:1px solid #bbb;padding:8px"><p style="margin:0 0 6px;font-size:10pt;text-align:center"><b>ANEXO ' + (i + 1) + ': ' + acEsc(x.t) + '</b></p><img width="' + Math.floor(d.w * k) + '" height="' + Math.floor(d.h * k) + '" src="data:' + x.blob.getContentType() + ';base64,' + Utilities.base64Encode(bytes) + '"></td>';
+  });
+  for (var p = 0; p < celdas.length; p += 4) {
+    html += '<div style="page-break-before:always"><h3 style="text-align:center;color:#1f5130">ANEXOS</h3><table width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed">';
+    for (var f = p; f < Math.min(p + 4, celdas.length); f += 2) html += '<tr>' + celdas[f] + (celdas[f + 1] || '<td></td>') + '</tr>';
+    html += '</table></div>';
+  }
+  return html;
 }
 function acAnexos(a) { return acAnexosHtml(JSON.parse(a.ANEXOS || '[]').map(function (x) { return { t: x.t, blob: DriveApp.getFileById(x.id).getBlob() }; })); }
 // Encabezado con el logo de la empresa (Configuración) y el proyecto registrado en el sistema.
@@ -3136,7 +3158,7 @@ function acCabecera(idProyecto) {
     acEsc(['Proyecto inmobiliario', [pr.DISTRITO, pr.PROVINCIA].filter(Boolean).join(', ')].filter(Boolean).join(' · ')) + '</span></td></tr></table>';
 }
 function acPdf(titulo, texto, constancia, anexos, cabecera) {
-  var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify">' + (cabecera || '') + '<h2 style="text-align:center">' + acEsc(titulo) + '</h2><div style="white-space:pre-wrap">' + acEsc(texto) + '</div>' +
+  var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify">' + (cabecera || '') + '<h2 style="text-align:center">' + acEsc(titulo) + '</h2>' + acEsc(texto).split(/\n{2,}/).map(function (par) { return '<p>' + par.replace(/^([A-ZÁÉÍÓÚÑ ]+\.[^:\n]*:)/, '<b>$1</b>').replace(/\n/g, '<br>') + '</p>'; }).join('') +
     (constancia ? '<hr><h3>CONSTANCIA DE CONSENTIMIENTO ELECTRÓNICO</h3><div style="white-space:pre-wrap">' + acEsc(constancia) + '</div>' : '') + (anexos || '') + '</body></html>';
   return Utilities.newBlob(h, 'text/html', 'a.html').getAs('application/pdf');
 }
@@ -3158,6 +3180,7 @@ function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente
 function acArchivo(a, final) {
   var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
   var f = DriveApp.getFileById(id), out = { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
+  if (final && !a.TEXTO) out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes());
   if (!final && a.ID_ANEXOS_PDF) out.anexos = Utilities.base64Encode(DriveApp.getFileById(a.ID_ANEXOS_PDF).getBlob().getBytes());
   return out;
 }
