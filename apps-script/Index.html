@@ -5476,6 +5476,7 @@ PAGES.acuerdos = async function (box) {
         if (d.anexos.length > 8) throw new Error('Máximo 8 imágenes');
         var imgs = d.anexos; d.anexos = []; // la hoja de anexos se arma aquí, no en el servidor
         var f = await api('acuerdoPreview', d), pdf = f.base64;
+        if (!f.membrete) throw new Error('El servidor tiene una versión anterior: reemplace Backendgs y publique una NUEVA VERSIÓN de la implementación.');
         if (imgs.length) pdf = await acUnir([pdf, await acHojaAnexos(imgs)]);
         d.base64 = await acSellar(pdf, f.membrete);
         if (!f.membrete.logo) toast('No se encontró el logo: súbalo en Configuración (PNG o JPG)', 'err');
