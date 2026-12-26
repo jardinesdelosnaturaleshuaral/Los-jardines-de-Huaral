@@ -3133,29 +3133,45 @@ function acMedidas(bytes) {
   return { w: 3, h: 4 };
 }
 // Anexos en 2 columnas, 4 por página.
-function acAnexosHtml(list) {
-  var W = 250, H = 320, html = '';
+function acAnexosHtml(list, cab) {
+  var W = 250, H = 285, html = '';
   var celdas = list.map(function (x, i) {
     var bytes = x.blob.getBytes(), d = acMedidas(bytes), k = Math.min(W / d.w, H / d.h);
     return '<td width="50%" style="width:50%;vertical-align:top;text-align:center;border:1px solid #bbb;padding:8px"><p style="margin:0 0 6px;font-size:10pt;text-align:center"><b>ANEXO ' + (i + 1) + ': ' + acEsc(x.t) + '</b></p><img width="' + Math.floor(d.w * k) + '" height="' + Math.floor(d.h * k) + '" src="data:' + x.blob.getContentType() + ';base64,' + Utilities.base64Encode(bytes) + '"></td>';
   });
   for (var p = 0; p < celdas.length; p += 4) {
-    html += '<div style="page-break-before:always"><h3 style="text-align:center;color:#1f5130">ANEXOS</h3><table width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed">';
+    html += '<div style="page-break-before:always">' + (cab || '') + '<h3 style="text-align:center;color:#1f5130">ANEXOS</h3><table width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed">';
     for (var f = p; f < Math.min(p + 4, celdas.length); f += 2) html += '<tr>' + celdas[f] + (celdas[f + 1] || '<td></td>') + '</tr>';
     html += '</table></div>';
   }
   return html;
 }
-function acAnexos(a) { return acAnexosHtml(JSON.parse(a.ANEXOS || '[]').map(function (x) { return { t: x.t, blob: DriveApp.getFileById(x.id).getBlob() }; })); }
-// Encabezado con el logo de la empresa (Configuración) y el proyecto registrado en el sistema.
+function acAnexos(a, cab) { return acAnexosHtml(JSON.parse(a.ANEXOS || '[]').map(function (x) { return { t: x.t, blob: DriveApp.getFileById(x.id).getBlob() }; }), cab); }
+// Logo de Configuración como <img> con medidas fijas (el conversor a PDF ignora max-width / max-height).
+function acLogo() {
+  var url = String(cfg('LOGO_URL', '') || ''), m = url.match(/[?&]id=([\w-]+)/), fuentes = [];
+  if (/^https:\/\//i.test(url)) fuentes.push(function () { return UrlFetchApp.fetch(url).getBlob(); });
+  if (m) fuentes.push(function () { return DriveApp.getFileById(m[1]).getBlob(); });
+  for (var i = 0; i < fuentes.length; i++) {
+    try {
+      var blob = fuentes[i](), bytes = blob.getBytes(), mime = sniffMime(bytes);
+      if (mime !== 'image/png' && mime !== 'image/jpeg') continue;
+      var d = acMedidas(bytes), k = Math.min(130 / d.w, 70 / d.h);
+      return '<img width="' + Math.round(d.w * k) + '" height="' + Math.round(d.h * k) + '" src="data:' + mime + ';base64,' + Utilities.base64Encode(bytes) + '">';
+    } catch (e) {}
+  }
+  return '';
+}
+// Membrete institucional: logo, datos de la empresa y proyecto.
 function acCabecera(idProyecto) {
-  var pr = idProyecto ? findOne('PROYECTOS', 'ID_PROYECTO', idProyecto) || {} : {}, img = '';
-  try {
-    var url = String(cfg('LOGO_URL', '') || '');
-    if (/^https:\/\//i.test(url)) { var b = UrlFetchApp.fetch(url).getBlob(); img = '<img style="max-height:60px;max-width:150px" src="data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) + '">'; }
-  } catch (e) {}
-  return '<table style="width:100%;border-bottom:3px solid #1f5130;margin-bottom:14px"><tr><td>' + img + '</td><td style="text-align:right;color:#1f5130"><b style="font-size:14pt">' + acEsc(String(pr.NOMBRE || cfg('NOMBRE_EMPRESA', '')).toUpperCase()) + '</b><br><span style="font-size:9pt;color:#555">' +
-    acEsc(['Proyecto inmobiliario', [pr.DISTRITO, pr.PROVINCIA].filter(Boolean).join(', ')].filter(Boolean).join(' · ')) + '</span></td></tr></table>';
+  var pr = idProyecto ? findOne('PROYECTOS', 'ID_PROYECTO', idProyecto) || {} : {}, e = companyInfo();
+  var empresa = e.razon || String(cfg('NOMBRE_EMPRESA', ''));
+  var datos = [e.ruc ? 'RUC ' + e.ruc : '', e.dir, [e.tel, e.mail].filter(Boolean).join(' · ')].filter(Boolean).map(acEsc).join('<br>');
+  var lugar = [pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', ');
+  return '<table width="100%" style="width:100%;border-collapse:collapse;border-bottom:3px solid #1f5130;margin-bottom:18px"><tr>' +
+    '<td width="24%" style="vertical-align:middle;padding-bottom:8px">' + acLogo() + '</td>' +
+    '<td style="vertical-align:middle;text-align:right;padding-bottom:8px"><p style="margin:0;text-align:right;font-size:15pt;color:#1f5130"><b>' + acEsc(String(pr.NOMBRE || empresa).toUpperCase()) + '</b></p>' +
+    '<p style="margin:2px 0 0;text-align:right;font-size:8.5pt;color:#555">' + acEsc(['Proyecto inmobiliario', lugar].filter(Boolean).join(' · ')) + '<br>' + acEsc(empresa) + (datos ? '<br>' + datos : '') + '</p></td></tr></table>';
 }
 function acPdf(titulo, texto, constancia, anexos, cabecera) {
   var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify">' + (cabecera || '') + '<h2 style="text-align:center">' + acEsc(titulo) + '</h2>' + acEsc(texto).split(/\n{2,}/).map(function (par) { return '<p>' + par.replace(/^([A-ZÁÉÍÓÚÑ ]+\.[^:\n]*:)/, '<b>$1</b>').replace(/\n/g, '<br>') + '</p>'; }).join('') +
@@ -3201,10 +3217,10 @@ function acBorrador(p) {
     if (sniffMime(pdf) !== 'application/pdf') throw new Error('El archivo no es un PDF válido');
     if (pdf.length > APP.MAX_FILE_BYTES) throw new Error('El PDF es demasiado grande');
     d.blob = Utilities.newBlob(pdf, 'application/pdf');
-    if (d.imgs.length) d.anexosPdf = acPdf('ANEXOS', d.titulo, '', acAnexosHtml(d.imgs), cab);
+    if (d.imgs.length) d.anexosPdf = acPdf('ANEXOS', d.titulo, '', acAnexosHtml(d.imgs, cab), cab);
   } else {
     d.texto = str(p.texto, 20000) || 'Proyecto inmobiliario «' + pr.NOMBRE + '».\n\n' + acPlantilla(c, p);
-    d.blob = acPdf(d.titulo, d.texto, '', acAnexosHtml(d.imgs), cab);
+    d.blob = acPdf(d.titulo, d.texto, '', acAnexosHtml(d.imgs, cab), cab);
   }
   return d;
 }
@@ -3252,7 +3268,7 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
     if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
     var fecha = nowStr();
     var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '');
-    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a), acCabecera(a.ID_PROYECTO));
+    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO));
     var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
     audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
