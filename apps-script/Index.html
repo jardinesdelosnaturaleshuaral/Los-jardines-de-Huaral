@@ -1727,6 +1727,10 @@ body.pub .cta-in{padding:38px 26px}
 @keyframes ldPulse{0%,100%{transform:scale(1)}50%{transform:scale(.92)}}
 @keyframes ldDot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 @keyframes ldIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* ===== Portal del cliente con el diseño del panel ===== */
+#content.cp{min-height:0}#content .cp-m{max-width:1100px;margin:0;padding:0}#content .cp-m[hidden]{display:none}
+.cp-lotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;align-items:start}
+.cp-lotes>*{min-width:0}
 /* ===== Portal del cliente en celulares pequeños: nada se sale de la pantalla ===== */
 .cp-m>*,.cp-card,.cp-card>*,.cp-pane,.cp-list,.cp-row>div{min-width:0}
 .cp{overflow-wrap:anywhere}.cp .badge,.cp .btn,.cp-amt{overflow-wrap:normal}
@@ -5177,9 +5181,9 @@ function webActual() { return (window.google && google.script && google.script.r
 /* Tipos de mensaje: [código, nombre, introducción, pasos que hace el cliente después de ingresar] */
 var PA_TIPOS = [
   ['NORMAL', 'Acceso al portal (normal)', 'ya puedes ver tus lotes, pagos y cronograma en el portal de clientes de {EMP}.', [
-    'En la primera pantalla verás tus lotes y cuánto llevas pagado.',
-    'Toca «📅 Cronograma» para ver tus fechas de pago o «🧾 Mis pagos» para ver tus pagos.',
-    'Tus contratos están en «📄 Mis documentos».']],
+    'En «Inicio» verás cuántos lotes tienes y cuánto llevas pagado.',
+    'Toca «Mis lotes y pagos»: en «📅 Cronograma» ves tus fechas y en «🧾 Mis pagos» tus pagos.',
+    'Tus contratos están en «Mis documentos».']],
   ['DEV_FIRMA', 'Devolución: firmar el acuerdo', 'te escribimos de {EMP} por la devolución de tu dinero. Para continuar debes leer y firmar tu acuerdo desde el celular.', [
     'Busca «✍️ Mis acuerdos» y toca «📄 Leer el documento».',
     'Lee todo el documento (montos, fecha y cuenta de la devolución).',
@@ -5197,8 +5201,8 @@ var PA_TIPOS = [
     'Escribe otra vez tu clave de 6 números y toca «✔ Acepto y firmo».',
     'Hazlo antes de que venza el plazo. Si tienes dudas, no firmes y consulta a tu asesor.']],
   ['PAGO', 'Revisar pagos y cronograma', 'te pedimos revisar tu cronograma y tus pagos en el portal de {EMP}.', [
-    'En tu lote verás tu próximo pago o si tienes cuotas vencidas.',
-    'Toca «📅 Cronograma» para ver las fechas y «🧾 Mis pagos» para revisar lo que ya pagaste.',
+    'En «Inicio» verás tu próximo pago o si tienes cuotas vencidas.',
+    'Toca «Mis lotes y pagos» para ver el «📅 Cronograma» y «🧾 Mis pagos».',
     'Si algún dato no coincide, toca «💬 Escribir a mi asesor».']],
   ['OTRO', 'Otro (escribir mi mensaje)', '[escribe aquí tu mensaje]', []]
 ];
@@ -5255,7 +5259,42 @@ function portalShell(inner) {
   var c = S.cfg || {}; destroyCharts(); document.body.className = 'cp-body'; window.scrollTo(0, 0); var stb = document.getElementById('story'); if (stb) stb.remove();
   $('#app').innerHTML = '<div class="cp"><header class="cp-h"><div class="cp-brand">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="">' : '') + '<b>' + esc(c.empresa || '') + '</b></div><div class="row">' + (S.portal ? '<button class="btn btn-sm" data-act="cplogout">Salir</button>' : '<button class="btn btn-sm btn-ghost" data-act="home">← Volver al catálogo</button>') + '</div></header><main class="cp-m">' + inner + '</main></div>';
 }
+/* Portal del cliente: menú lateral, cabecera, tarjetas y barra inferior, igual que el panel. Solo muestra lo del cliente. */
+var CP_MENU = [['inicio', '📊', 'Inicio', 'Inicio'], ['lotes', '📐', 'Mis lotes y pagos', 'Mis lotes'], ['docs', '📄', 'Mis documentos', 'Documentos']];
+function cpResumen(d) {
+  function suma(campo, soloVentas) {
+    var t = {};
+    d.items.forEach(function (it) { if (!soloVentas || it.tipo === 'VENTA') t[it.moneda] = (t[it.moneda] || 0) + (Number(it[campo]) || 0); });
+    return Object.keys(t).map(function (m) { return money(t[m], m); }).join('<br>') || '—';
+  }
+  var prox = d.items.filter(function (it) { return it.proximo; }).sort(function (a, b) { return String(a.proximo.fecha) < String(b.proximo.fecha) ? -1 : 1; })[0];
+  var vencidas = d.items.reduce(function (a, it) { return a + (Number(it.vencidas) || 0); }, 0);
+  function k(l, v, s) { return '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>'; }
+  return '<div class="kpis">' + k('Mis lotes', d.items.length) + k('Ya pagaste', suma('pagado')) + k('Te falta pagar', suma('saldo', true)) +
+    k('Próximo pago', prox ? money(prox.proximo.falta, prox.moneda) : '—', vencidas ? '⚠ Cuotas vencidas: ' + vencidas : prox ? 'Vence ' + esc(cpDate(prox.proximo.fecha)) : 'Sin pagos programados') + '</div>' +
+    '<button class="btn btn-primary" data-act="cpnav" data-r="lotes">📐 Ver mis lotes y pagos</button>';
+}
+function cpGo(sec) {
+  var m = CP_MENU.filter(function (x) { return x[0] === sec; })[0] || CP_MENU[0];
+  S.cpsec = m[0];
+  $$('[data-cps]').forEach(function (e) { e.hidden = e.dataset.cps !== m[0]; });
+  $$('[data-act="cpnav"][data-bn], .nav-i[data-act="cpnav"]').forEach(function (e) { e.classList.toggle('on', e.dataset.r === m[0]); });
+  $('#ptitle').textContent = m[2];
+  $('#shell').classList.remove('show-drawer'); window.scrollTo(0, 0);
+}
+ACT.cpnav = function (el) { cpGo(el.dataset.r); };
+function portalApp(inicio, lotes, docs, pie) {
+  destroyCharts(); document.body.className = ''; var stb = document.getElementById('story'); if (stb) stb.remove();
+  var nombre = String((S.portal && S.portal.nombre) || '').trim();
+  var menu = CP_MENU.map(function (x) { return '<button class="nav-i" data-act="cpnav" data-r="' + x[0] + '"><span class="ic">' + x[1] + '</span><span class="tx">' + x[2] + '</span></button>'; }).join('');
+  var abajo = CP_MENU.map(function (x) { return '<button class="bn" data-act="cpnav" data-r="' + x[0] + '" data-bn="' + x[0] + '"><span class="ic">' + x[1] + '</span><span>' + x[3] + '</span></button>'; }).join('');
+  $('#app').innerHTML = '<div class="shell' + (store('side') === '1' ? ' collapsed' : '') + '" id="shell"><div class="drawer-bg" data-act="drawer"></div><aside class="side"><div class="brand">' + brandHtml() + '</div><nav><div class="nav-g"><div class="nav-h" data-noico>Mi portal</div>' + menu + '</div><div class="nav-g"><div class="nav-h" data-noico>Cuenta</div><button class="nav-i" data-act="cplogout"><span class="ic">' + ico('logout') + '</span><span class="tx">Salir</span></button></div></nav></aside>' +
+    '<div class="main"><header class="top"><button class="btn btn-sm btn-ghost" data-act="drawer" aria-label="Menú">☰</button><h2 id="ptitle"></h2><button class="btn btn-sm" data-act="theme" title="Modo claro/oscuro" aria-label="Modo claro/oscuro">🌓</button><div class="usrchip" style="cursor:default"><span class="av">' + esc(nombre.charAt(0).toUpperCase() || '?') + '</span><span class="un">' + esc(nombre.split(' ')[0]) + '<small>Cliente</small></span></div></header>' +
+    '<main id="content" class="cp"><section class="cp-m" data-cps="inicio">' + inicio + pie + '</section><section class="cp-m" data-cps="lotes"><div class="cp-lotes">' + lotes + '</div></section><section class="cp-m" data-cps="docs">' + docs + '</section></main></div><nav class="bottom">' + abajo + '</nav></div>';
+  cpGo(S.cpsec);
+}
 function renderPortalLogin(msg) {
+  S.cpsec = 'inicio';
   S.portal = null; destroyCharts(); window.scrollTo(0, 0);
   var stb = document.getElementById('story'); if (stb) stb.remove(); // la burbuja «Mira el terreno» no se muestra en el portal
   // Mismo diseño que el ingreso del personal: foto de fondo, desenfoque, velo y panel de información (Configuración → Login)
@@ -5299,7 +5338,7 @@ function cpPlan(pl) {
 async function portalLoad(quiet) {
   var d = await api('portalData', {}, quiet); S.portal = { nombre: d.cliente.nombre, d: d };
   var first = esc(String(d.cliente.nombre || '').split(' ')[0]), h = '<div class="cp-hi"><h2>Hola, ' + first + ' 👋</h2><p class="muted">' + (d.items.length ? 'Tienes <b>' + d.items.length + (d.items.length === 1 ? ' lote' : ' lotes') + '</b> con nosotros.' : 'Aún no tienes lotes registrados.') + '</p></div>';
-  h += '<div id="cp-acu"></div>';
+  var saludo = h; h = '';
   function enSoles(v, mon) { return mon === 'USD' && d.tc ? '<small>≈ ' + money(Math.round(v * d.tc * 100) / 100, 'PEN') + '</small>' : ''; }
   d.items.forEach(function (it, i) {
     var l = it.lote, pct = it.total ? Math.min(100, Math.round(it.pagado / it.total * 100)) : 0, paid = it.estado === 'PAGADO';
@@ -5315,9 +5354,9 @@ async function portalLoad(quiet) {
     if (it.wa) h += '<a class="btn btn-wa cp-wa" target="_blank" rel="noopener" data-keep href="' + esc(it.wa) + '">💬 Escribir a mi asesor' + (it.asesor ? ' (' + esc(it.asesor.split(' ')[0]) + ')' : '') + '</a>';
     h += '</section>';
   });
-  if (d.documentos.length) h += '<section class="card cp-card"><h3>📄 Mis documentos</h3>' + d.documentos.map(function (x) { return '<div class="cp-doc"><div><b>' + esc(x.nombre) + '</b><div class="small muted">' + esc(docCat('CLIENTE', x.tipo)) + (x.venta ? ' · ' + esc(x.venta) : '') + ' · ' + esc(cpDate(x.fecha)) + '</div></div><button class="btn btn-sm" data-cpdoc="' + esc(x.id) + '">' + (x.enlace ? '🔗 Abrir' : '📄 Ver') + '</button></div>'; }).join('') + '</section>';
-  var e = d.empresa; h += '<p class="small muted center cp-foot">' + esc(e.nombre) + (e.tel ? ' · ' + esc(e.tel) : '') + (e.mail ? ' · ' + esc(e.mail) : '') + '<br>¿Ves algún dato incorrecto? Escríbele a tu asesor.</p>';
-  portalShell(h);
+  var docs = !d.documentos.length ? '<section class="card cp-card"><h3>📄 Mis documentos</h3><p class="muted">Aún no tienes documentos publicados.</p></section>' : '<section class="card cp-card"><h3>📄 Mis documentos</h3>' + d.documentos.map(function (x) { return '<div class="cp-doc"><div><b>' + esc(x.nombre) + '</b><div class="small muted">' + esc(docCat('CLIENTE', x.tipo)) + (x.venta ? ' · ' + esc(x.venta) : '') + ' · ' + esc(cpDate(x.fecha)) + '</div></div><button class="btn btn-sm" data-cpdoc="' + esc(x.id) + '">' + (x.enlace ? '🔗 Abrir' : '📄 Ver') + '</button></div>'; }).join('') + '</section>';
+  var e = d.empresa, pie = '<p class="small muted center cp-foot">' + esc(e.nombre) + (e.tel ? ' · ' + esc(e.tel) : '') + (e.mail ? ' · ' + esc(e.mail) : '') + '<br>¿Ves algún dato incorrecto? Escríbele a tu asesor.</p>';
+  portalApp(saludo + cpResumen(d) + '<div id="cp-acu"></div>', h || '<section class="card cp-card"><p class="muted">Aún no tienes lotes registrados.</p></section>', docs, pie);
   cpAcuerdos();
   $$('[data-cpt]').forEach(function (b) { b.onclick = function () { var card = b.closest('.cp-card'); $$('[data-cpt]', card).forEach(function (x) { x.classList.toggle('on', x === b); }); $$('[data-cpp]', card).forEach(function (pn) { pn.hidden = pn.dataset.cpp !== b.dataset.cpt; }); }; });
   $$('[data-cpmore]').forEach(function (b) { b.onclick = function () { $$('.cp-more', b.closest('.cp-pane')).forEach(function (r) { r.classList.remove('cp-more'); }); b.remove(); }; });
