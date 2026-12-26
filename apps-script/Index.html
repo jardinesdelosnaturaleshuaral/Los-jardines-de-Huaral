@@ -5265,6 +5265,16 @@ function portalShell(inner) {
 }
 /* Portal del cliente: menú lateral, cabecera, tarjetas y barra inferior, igual que el panel. Solo muestra lo del cliente. */
 var CP_MENU = [['inicio', '📊', 'Inicio', 'Inicio'], ['lotes', '📐', 'Mis lotes y pagos', 'Mis lotes'], ['docs', '📄', 'Mis documentos', 'Documentos']];
+/* Lo pagado tal como se pagó: soles y dólares por separado, sin convertir. */
+function cpPagado(lista, sep) {
+  var t = { PEN: 0, USD: 0 }, base = 'PEN';
+  lista.forEach(function (it) {
+    var r = it.pagadoReal; base = it.moneda || base;
+    if (r) { t.PEN += Number(r.PEN) || 0; t.USD += Number(r.USD) || 0; } else t[it.moneda === 'USD' ? 'USD' : 'PEN'] += Number(it.pagado) || 0;
+  });
+  var out = ['PEN', 'USD'].filter(function (m) { return t[m] > 0.004; }).map(function (m) { return money(t[m], m); });
+  return out.length ? out.join(sep || '<br>') : money(0, base);
+}
 function cpResumen(d) {
   // Equivalente aproximado en soles (solo montos en dólares y si hay tipo de cambio)
   function soles(v, mon) { return mon === 'USD' && d.tc ? '<div class="cp-soles">≈ ' + money(Math.round(v * d.tc * 100) / 100, 'PEN') + ' aprox.</div>' : ''; }
@@ -5276,7 +5286,7 @@ function cpResumen(d) {
   var prox = d.items.filter(function (it) { return it.proximo; }).sort(function (a, b) { return String(a.proximo.fecha) < String(b.proximo.fecha) ? -1 : 1; })[0];
   var vencidas = d.items.reduce(function (a, it) { return a + (Number(it.vencidas) || 0); }, 0);
   function k(l, v, s) { return '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>'; }
-  return '<div class="kpis">' + k('Mis lotes', d.items.length) + k('Ya pagaste', suma('pagado')) + k('Te falta pagar', suma('saldo', true)) +
+  return '<div class="kpis">' + k('Mis lotes', d.items.length) + k('Ya pagaste', d.items.length ? cpPagado(d.items) : '—') + k('Te falta pagar', suma('saldo', true)) +
     k('Próximo pago', prox ? money(prox.proximo.falta, prox.moneda) + soles(prox.proximo.falta, prox.moneda) : '—', vencidas ? '⚠ Cuotas vencidas: ' + vencidas : prox ? 'Vence ' + esc(cpDate(prox.proximo.fecha)) : 'Sin pagos programados') + '</div>' +
     (d.tc && d.items.some(function (it) { return it.moneda === 'USD'; }) ? '<p class="small muted" style="margin:0">Soles aproximados con tipo de cambio S/ ' + Number(d.tc).toFixed(3) + ' por US$ 1.</p>' : '') +
     '<button class="btn btn-primary" data-act="cpnav" data-r="lotes">📐 Ver mis lotes y pagos</button>';
@@ -5350,10 +5360,10 @@ async function portalLoad(quiet) {
   d.items.forEach(function (it, i) {
     var l = it.lote, pct = it.total ? Math.min(100, Math.round(it.pagado / it.total * 100)) : 0, paid = it.estado === 'PAGADO';
     h += '<section class="card cp-card"><div class="cp-top"><div><small class="muted">' + esc(l.proyecto) + '</small><h3>Lote ' + esc(l.codigo) + (l.manzana ? ' · Mz ' + esc(l.manzana) : '') + '</h3><span class="muted small">' + (l.area ? fmtN(l.area, 2) + ' m² · ' : '') + esc(l.ubicacion) + '</span></div>' + badge(it.estado) + '</div>';
-    if (it.tipo === 'SEPARACION') h += '<div class="cp-next sep"><small>Lote separado</small><b>Hasta el ' + esc(cpDate(it.vigencia)) + '</b><span>Separación pagada: ' + money(it.pagado, it.moneda) + ' · Precio del lote: ' + money(it.total, it.moneda) + '</span></div>';
+    if (it.tipo === 'SEPARACION') h += '<div class="cp-next sep"><small>Lote separado</small><b>Hasta el ' + esc(cpDate(it.vigencia)) + '</b><span>Separación pagada: ' + cpPagado([it], ' + ') + ' · Precio del lote: ' + money(it.total, it.moneda) + '</span></div>';
     else if (paid) h += '<div class="cp-next ok"><b>✔ Tu lote está pagado al 100 %</b><span>¡Gracias por tu confianza!</span></div>';
     else if (it.proximo) h += '<div class="cp-next' + (it.vencidas ? ' late' : '') + '"><small>' + (it.vencidas ? '⚠ Tienes ' + it.vencidas + (it.vencidas === 1 ? ' cuota vencida' : ' cuotas vencidas') : 'Tu próximo pago') + '</small><b>' + money(it.proximo.falta, it.moneda) + '</b>' + enSoles(it.proximo.falta, it.moneda) + '<span>' + esc(it.proximo.concepto) + ' · vence el <b>' + esc(cpDate(it.proximo.fecha)) + '</b></span>' + (it.enRevision ? '<span class="cp-rev">⏳ Tienes ' + money(it.enRevision, it.moneda) + ' en revisión: se aplicará a tus cuotas cuando lo confirmemos con el banco.</span>' : '') + '</div>';
-    if (it.tipo === 'VENTA') h += '<div class="cp-nums"><div><small>Precio total</small><b>' + money(it.total, it.moneda) + enSoles(it.total, it.moneda) + '</b></div><div><small>Ya pagaste</small><b class="okc">' + money(it.pagado, it.moneda) + enSoles(it.pagado, it.moneda) + '</b></div><div><small>Te falta pagar</small><b class="' + (paid ? 'okc' : 'wc') + '">' + money(it.saldo, it.moneda) + enSoles(it.saldo, it.moneda) + '</b></div></div>' + (it.moneda === 'USD' && d.tc ? '<p class="small muted center">Tipo de cambio: S/ ' + d.tc.toFixed(3) + ' por US$ 1. Los montos en soles son referenciales.</p>' : '') + '<div class="cp-bar"><i style="width:' + pct + '%"></i></div><div class="cp-meta"><span><b>' + pct + ' %</b> pagado</span><span>' + (it.modalidad === 'CUOTAS' ? it.cuotas + ' cuotas' : 'Al contado') + ' · ' + esc(it.codigo) + '</span></div>';
+    if (it.tipo === 'VENTA') h += '<div class="cp-nums"><div><small>Precio total</small><b>' + money(it.total, it.moneda) + enSoles(it.total, it.moneda) + '</b></div><div><small>Ya pagaste</small><b class="okc">' + cpPagado([it]) + '</b></div><div><small>Te falta pagar</small><b class="' + (paid ? 'okc' : 'wc') + '">' + money(it.saldo, it.moneda) + enSoles(it.saldo, it.moneda) + '</b></div></div>' + (it.moneda === 'USD' && d.tc ? '<p class="small muted center">Tipo de cambio: S/ ' + d.tc.toFixed(3) + ' por US$ 1. Los montos en soles son referenciales.</p>' : '') + '<div class="cp-bar"><i style="width:' + pct + '%"></i></div><div class="cp-meta"><span><b>' + pct + ' %</b> pagado</span><span>' + (it.modalidad === 'CUOTAS' ? it.cuotas + ' cuotas' : 'Al contado') + ' · ' + esc(it.codigo) + '</span></div>';
     var tabs = (it.cronograma ? '<button class="tab on" data-cpt="c' + i + '">📅 Cronograma</button>' : '') + '<button class="tab' + (it.cronograma ? '' : ' on') + '" data-cpt="p' + i + '">🧾 Mis pagos (' + it.pagos.length + ')</button>';
     h += '<div class="tabs cp-tabs">' + tabs + '</div>';
     if (it.cronograma) h += '<div class="cp-pane" data-cpp="c' + i + '"><div class="cp-list">' + it.cronograma.map(function (x, k) { var e = CP_EST[x.estado] || ['muted', x.estado], nx = it.proximo && it.proximo.nro === x.nro; return '<div class="cp-row' + (nx ? ' nx' : '') + (k > 7 && x.estado === 'PENDIENTE' ? ' cp-more' : '') + '"><div><b>' + esc(x.concepto) + '</b><small>Vence ' + esc(cpDate(x.fecha)) + '</small></div><div class="cp-amt">' + money(x.monto, it.moneda) + (x.estado === 'PARCIAL' || (x.estado === 'VENCIDA' && x.pagado) ? '<small>Falta ' + money(x.falta, it.moneda) + '</small>' : '') + '</div><span class="badge b-' + e[0] + '">' + e[1] + '</span></div>'; }).join('') + '</div>' + (it.cronograma.filter(function (x, k) { return k > 7 && x.estado === 'PENDIENTE'; }).length ? '<button class="btn btn-sm" data-cpmore>Ver todas las cuotas</button>' : '') + '<p class="small muted">Las fechas se calculan desde el día de tu compra (' + esc(cpDate(it.fecha)) + '). Tus pagos se aplican en orden, empezando por la cuota más antigua.</p></div>';
