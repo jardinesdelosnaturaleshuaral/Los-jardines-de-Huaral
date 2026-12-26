@@ -5610,6 +5610,40 @@ function acFirmar(a) {
     toast('Firma registrada', 'ok'); route('acuerdos');
   } });
 }
+/* Editar acuerdo: recupera los datos y las hojas de anexos del PDF ya publicado */
+function acDatosTexto(t) {
+  t = String(t || '').replace(/\s+/g, ' ');
+  function busca(re) { var m = t.match(new RegExp(re.source.replace(/ /g, '\\s*'))); return m ? m.slice(1).map(function (x) { return x.trim(); }) : []; }
+  var out = {};
+  function pon(k, v) { if (v) out[k] = v; }
+  pon('importe', busca(/TERCERA\. LIQUIDACIÓN: Recibido S\/ ([\d.]+?)\. Retención/)[0]);
+  pon('retencion', busca(/Retención por gastos S\/ ([\d.]+?)\. A devolver/)[0]);
+  var e = busca(/adquisición de un lote, el (\d{4}-\d\d-\d\d), operación N\.º (.+?)\. SEGUNDA/);
+  pon('fechaEntrega', e[0]); pon('operacion', e[1]);
+  var c = busca(/a más tardar el (\d{4}-\d\d-\d\d) en: (.+?), asumiendo las comisiones/);
+  pon('fechaLimite', c[0]); pon('cuenta', c[1]);
+  return out;
+}
+async function acLeerAnterior(id) {
+  var f = await api('acuerdoFile', { id: id, final: false });
+  var bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  await loadPdfJs();
+  var pdf = await window.pdfjsLib.getDocument({ data: arr }).promise, texto = '', anexos = [];
+  for (var n = 1; n <= pdf.numPages; n++) {
+    var pg = await pdf.getPage(n), alto = pg.view[3], items = (await pg.getTextContent()).items;
+    var todo = items.map(function (x) { return x.str + (x.hasEOL ? ' ' : ''); }).join('');
+    if (/ANEXO\s*\d+\s*:/.test(todo)) anexos.push(n - 1);
+    else texto += items.filter(function (x) { return x.transform[5] < alto - 66; }).map(function (x) { return x.str + (x.hasEOL ? ' ' : ''); }).join('') + ' '; // sin el membrete
+  }
+  var out = { datos: acDatosTexto(texto), hojas: anexos.length, anexos: '' };
+  if (anexos.length) {
+    await acLib();
+    var src = await PDFLib.PDFDocument.load(f.base64), doc = await PDFLib.PDFDocument.create();
+    (await doc.copyPages(src, anexos)).forEach(function (p) { doc.addPage(p); });
+    out.anexos = await doc.saveAsBase64();
+  }
+  return out;
+}
 PAGES.acuerdos = async function (box) {
   if (!isAdmin()) {
     var mios = await api('acuerdosMios', {});
@@ -5650,10 +5684,18 @@ PAGES.acuerdos = async function (box) {
   $$('[data-x]', box).forEach(function (b) { b.onclick = async function () { var a = r[+b.dataset.x]; if (!await ask({ title: 'Eliminar acuerdo', html: '¿Eliminar el acuerdo de <b>' + esc(a.cliente) + '</b>?' + (a.estado === 'ACEPTADO' ? '<br><span class="small muted">El cliente ya lo aceptó.</span>' : ''), danger: true, ok: 'Eliminar' })) return; try { await api('acuerdoEliminar', { id: a.id }); toast('Acuerdo eliminado', 'ok'); route('acuerdos'); } catch (e) { fail(e); } }; });
   async function acForm(ed) {
     try {
+      var ant = { datos: {}, hojas: 0 }, valores = null, aviso = '';
+      if (ed) {
+        toast('Leyendo el documento anterior…');
+        try { ant = await acLeerAnterior(ed.id); } catch (e) { aviso = 'No se pudo leer el documento anterior. '; }
+        valores = Object.assign({}, ant.datos, ed); // lo guardado manda sobre lo leído del PDF
+        if (ant.hojas) valores.conservar = 'SI';
+        if (!valores.importe) aviso += 'No se encontraron los datos en el PDF (si era un PDF propio, vuelva a subirlo). ';
+      }
       var cl = await clientOpts(''), po = await projOpts();
       var fir = await api('acuerdoFirmantes', {}), cls = await api('clientsLite', {});
       var us = fir.usuarios.map(function (u) { return { v: u.id, l: u.nombre + ' (' + u.rol + ')' }; });
-      formModal({ title: ed ? 'Editar acuerdo' : 'Nuevo acuerdo', values: ed || {}, sub: ed ? 'Corrija los datos y vuelva a adjuntar el PDF o las imágenes. Al publicar reemplaza al anterior y se firma de nuevo.' : 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: '👁 Vista previa', fields: [
+      formModal({ title: ed ? 'Editar acuerdo' : 'Nuevo acuerdo', values: valores || {}, sub: ed ? aviso + 'Cambie solo lo necesario. Al publicar reemplaza al anterior y se firma de nuevo.' : 'Suba su PDF, o déjelo vacío y se genera con los datos. El cliente necesita acceso al portal.', submitText: '👁 Vista previa', fields: [
         { k: 'idCliente', l: 'Cliente', type: 'select', opts: cl, req: true, full: true },
         { k: 'idProyecto', l: 'Proyecto', type: 'select', opts: po, req: true, full: true },
         { k: 'idFirmaProp', l: 'Usuario que firma como propietaria(o)', type: 'select', opts: us, def: fir.yo, req: true },
@@ -5662,6 +5704,8 @@ PAGES.acuerdos = async function (box) {
         { k: 'dias', l: 'Plazo para aceptar: días', type: 'number', def: 2 }, { k: 'horas', l: 'más horas', type: 'number', def: 0 },
         { k: 'titulo', l: 'Título (opcional)', full: true, max: 150 },
         { k: 'archivo', l: 'PDF propio (opcional)', type: 'file', accept: 'application/pdf', full: true },
+      ].concat(ant.hojas ? [{ k: 'conservar', l: 'Conservar las imágenes que ya subió (' + ant.hojas + (ant.hojas === 1 ? ' hoja' : ' hojas') + ' de anexos). Desmarque si va a reemplazarlas.', type: 'checkbox', full: true }] : [], [
+
         { k: 'voucher', l: '📎 Voucher de pago (imagen): el OCR completa los datos', type: 'file', accept: 'image/*' },
         { k: 'dni', l: '📎 DNI (puede elegir ambas caras)', type: 'file', accept: 'image/*' },
         { k: 'otros', l: '📎 Otras imágenes', type: 'file', accept: 'image/*', full: true },
@@ -5670,7 +5714,9 @@ PAGES.acuerdos = async function (box) {
         { k: 'fechaEntrega', l: 'Fecha de la entrega', type: 'date' }, { k: 'operacion', l: 'N.º de operación' },
         { k: 'fechaLimite', l: 'Fecha límite de devolución', type: 'date' }, { k: 'cuenta', l: 'Banco, tipo de cuenta, N.º y CCI', full: true },
         { k: 'texto', l: 'Texto propio (opcional, reemplaza la plantilla)', type: 'textarea', max: 20000, full: true }
-      ], after: function (form) {
+      ]), after: function (form) {
+        // si adjunta imágenes o un PDF nuevo, no se duplican con las anteriores
+        ['voucher', 'dni', 'otros', 'archivo'].forEach(function (k) { form.elements[k].addEventListener('change', function () { if (form.elements.conservar && this.files.length) form.elements.conservar.checked = false; }); });
         form.elements.dni.multiple = true; form.elements.otros.multiple = true;
         form.elements.idCliente.addEventListener('change', function () {
           var id = this.value, c = cls.filter(function (x) { return String(x.id) === id; })[0];
@@ -5692,6 +5738,8 @@ PAGES.acuerdos = async function (box) {
           } catch (e) { er.textContent = e.message || String(e); }
         });
       }, onSubmit: async function (d, m, form) {
+        var conservar = d.conservar === 'SI'; delete d.conservar;
+        delete d.base64; // si se repite la vista previa, se arma desde cero
         var file = form.elements.archivo.files[0]; delete d.archivo; if (file) d.base64 = await fileToB64(file);
         d.anexos = [];
         var grupos = [['voucher', 'Voucher de pago'], ['dni', 'DNI'], ['otros', 'Otro documento']];
@@ -5706,6 +5754,7 @@ PAGES.acuerdos = async function (box) {
         if (!f.membrete) throw new Error('El servidor tiene una versión anterior: reemplace Backendgs y publique una NUEVA VERSIÓN de la implementación.');
         if (imgs.length) pdf = await acUnir([pdf, await acHojaAnexos(imgs)]);
         d.base64 = await acSellar(pdf, f.membrete);
+        if (conservar) d.base64 = await acUnir([d.base64, ant.anexos]); // ya tienen membrete
         if (!f.membrete.logo) toast('No se encontró el logo: súbalo en Configuración (PNG o JPG)', 'err');
         f = { titulo: f.titulo, nombre: f.nombre, base64: d.base64 };
         acVer(null, { titulo: f.titulo }, false, null, f, async function () { if (ed) d.reemplaza = ed.id; await api('acuerdoSave', d); m.close(); toast(ed ? 'Acuerdo actualizado: falta que vuelvan a firmarlo' : 'Acuerdo publicado', 'ok'); route('acuerdos'); });
