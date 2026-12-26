@@ -1720,6 +1720,8 @@ body.pub .cta-in{padding:38px 26px}
 #bootld .ld-name{font:800 20px/1.25 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2347;max-width:80vw;letter-spacing:.2px}
 [data-theme=dark] #bootld .ld-name{color:#eceefc}
 #bootld .ld-sub{font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#7a7f9a;margin-top:-8px;max-width:80vw}#bootld .ld-sub:empty{display:none}
+#bar{display:none}
+#bootld .ld-pct{font:800 30px/1 "Plus Jakarta Sans",system-ui,sans-serif;color:var(--ldc,#6c5ce7);font-variant-numeric:tabular-nums}
 #bootld .ld-msg{font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#7a7f9a;display:flex;align-items:center;gap:6px}
 #bootld .ld-dots span{display:inline-block;width:5px;height:5px;margin:0 1.5px;border-radius:50%;background:var(--ldc,#6c5ce7);animation:ldDot 1.2s ease-in-out infinite}
 #bootld .ld-dots span:nth-child(2){animation-delay:.15s}#bootld .ld-dots span:nth-child(3){animation-delay:.3s}
@@ -1818,27 +1820,6 @@ table.tbl td.td-acts{padding-left:14px}
 #rowmenu .rm-danger:hover{background:color-mix(in srgb,var(--danger) 10%,transparent)}
 #rowmenu .rm-sep{height:1px;margin:5px 6px;background:var(--border)}
 @media(max-width:900px){table.tbl td.td-acts{width:auto;white-space:normal}.lv-acts{justify-content:flex-end}}
-/* ===== Cargador al cambiar de sección: barra superior + tarjeta con anillo y porcentaje ===== */
-#navbar{position:fixed;top:0;left:0;height:3px;width:0;z-index:10001;background:linear-gradient(90deg,var(--primary,#6c5ce7),var(--primary2,#8e7bff),var(--accent,#ff8a3d));box-shadow:0 0 10px var(--primary,#6c5ce7),0 0 4px var(--primary,#6c5ce7);border-radius:0 3px 3px 0;opacity:0;transition:width .25s ease,opacity .35s ease;pointer-events:none}
-#navbar.on{opacity:1}
-body.navld #bar{opacity:0}
-#navld{position:fixed;z-index:10000;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--bg,#f4f5fb) 72%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;visibility:hidden;transition:opacity .25s ease,visibility .25s}
-#navld.on{opacity:1;visibility:visible}
-#navld .nl-card{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:230px;padding:28px 34px 24px;background:var(--card,#fff);border:1px solid var(--border,#eceef6);border-radius:22px;box-shadow:0 18px 50px rgba(20,24,60,.16),0 2px 6px rgba(20,24,60,.06);transform:translateY(10px) scale(.97);transition:transform .35s cubic-bezier(.2,.9,.3,1.2)}
-#navld.on .nl-card{transform:none}
-#navld .nl-ring{position:relative;width:112px;height:112px;margin-bottom:6px}
-#navld .nl-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
-#navld .nl-tr{fill:none;stroke:var(--border,#eceef6);stroke-width:7}
-#navld .nl-pg{fill:none;stroke:var(--primary,#6c5ce7);stroke-width:7;stroke-linecap:round;stroke-dasharray:326.73;stroke-dashoffset:326.73;transition:stroke .3s}
-#navld .nl-ring::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid transparent;border-top-color:color-mix(in srgb,var(--primary,#6c5ce7) 35%,transparent);animation:ldSpin 1.4s linear infinite}
-#navld .nl-ic{position:absolute;inset:22px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:color-mix(in srgb,var(--primary,#6c5ce7) 10%,transparent);color:var(--primary,#6c5ce7);font-size:30px;animation:ldPulse 1.6s ease-in-out infinite}
-#navld .nl-ic svg{width:32px;height:32px}
-#navld .nl-pct{font:800 30px/1 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--text,#1f2347);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
-#navld .nl-pct small{font-size:16px;font-weight:700;color:var(--muted,#7a7f9a);margin-left:2px}
-#navld .nl-tt{font:700 15px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--text,#1f2347);text-align:center;max-width:260px}
-#navld .nl-sub{font:500 12.5px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--muted,#7a7f9a);min-height:16px}
-#navld.ok .nl-pg{stroke:var(--ok,#20c997)}#navld.ok .nl-ic{color:var(--ok,#20c997);background:color-mix(in srgb,var(--ok,#20c997) 12%,transparent);animation:none}
-@media (prefers-reduced-motion:reduce){#navld .nl-ring::after,#navld .nl-ic{animation:none}#navld .nl-card{transition:none}}
 @media (prefers-reduced-motion:reduce){#bootld .ld-logo::before,#bootld .ld-logo img,#bootld .ld-logo svg,#bootld .ld-dots span{animation-duration:3s}}
 /* Carga global en botones y acciones */
 button.ld-on,.btn.ld-on{pointer-events:none;opacity:.75}
@@ -1847,7 +1828,7 @@ button.ld-on::before,.btn.ld-on::before{content:"";display:inline-block;width:14
 </style>
 </head>
 <body>
-<div id="bootld" role="status" aria-live="polite" aria-label="Cargando el sistema"><div class="ld-box"><div class="ld-logo" id="ldlogo"></div><div class="ld-name" id="ldname">Sistema Inmobiliario</div><div class="ld-sub" id="ldsub"></div><div class="ld-msg"><span id="ldmsg">Cargando</span><span class="ld-dots"><span></span><span></span><span></span></span></div></div></div>
+<div id="bootld" role="status" aria-live="polite" aria-label="Cargando el sistema"><div class="ld-box"><div class="ld-logo" id="ldlogo"></div><div class="ld-name" id="ldname">Sistema Inmobiliario</div><div class="ld-sub" id="ldsub"></div><div class="ld-pct" id="ldpct">0%</div><div class="ld-msg"><span id="ldmsg">Cargando</span><span class="ld-dots"><span></span><span></span><span></span></span></div></div></div>
 <script>
 /* Loader: muestra al instante el último logo/nombre guardados (luego se actualiza con los datos reales del servidor) */
 (function () {
@@ -1863,8 +1844,21 @@ button.ld-on::before,.btn.ld-on::before{content:"";display:inline-block;width:14
       var im = new Image(); im.alt = ''; im.onerror = function () { lg.innerHTML = svgFor(b.color); }; im.src = b.logo; lg.innerHTML = ''; lg.appendChild(im);
     } else lg.innerHTML = svgFor(b.color);
   };
-  window.ldShow = function (msg) { var ld = document.getElementById('bootld'); if (!ld) return;  clearTimeout(window._ldT); ld.classList.remove('off'); window._ldT = setTimeout(window.ldHide, 15000); };
-  window.ldHide = function () { var ld = document.getElementById('bootld'); clearTimeout(window._ldT); if (ld) ld.classList.add('off'); };
+  var pct = 0, tick = 0, fin = 0;
+  function pinta() { var e = document.getElementById('ldpct'); if (e) e.textContent = Math.round(pct) + '%'; }
+  function cuenta() { if (tick) return; tick = setInterval(function () { pct += (95 - pct) * 0.06; pinta(); }, 80); }
+  window.ldShow = function () {
+    var ld = document.getElementById('bootld'); if (!ld) return;
+    clearTimeout(window._ldT); clearTimeout(fin); fin = 0;
+    if (ld.classList.contains('off')) { pct = 0; pinta(); ld.classList.remove('off'); }
+    cuenta(); window._ldT = setTimeout(window.ldHide, 15000);
+  };
+  window.ldHide = function () {
+    var ld = document.getElementById('bootld'); clearTimeout(window._ldT); if (!ld || ld.classList.contains('off') || fin) return;
+    clearInterval(tick); tick = 0; pct = 100; pinta();
+    fin = setTimeout(function () { fin = 0; ld.classList.add('off'); var m = document.getElementById('ldmsg'); if (m) m.textContent = 'Cargando'; }, 220);
+  };
+  cuenta();
   var c = null; try { c = JSON.parse(localStorage.getItem('ldBrand') || 'null'); } catch (e) {}
   try { var th = localStorage.getItem('themeSel'); if (th === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
   window.ldBrand(c || {});
@@ -1967,7 +1961,7 @@ function ldOn(msg) {
 }
 function ldOff() {
   clearInterval(LD.keep);
-  if (LD.mio) { LD.mio = false; ldHide(); }
+  if (LD.mio) { LD.mio = false; var nv = NAVLD.cur; if (!(nv && !nv.dead && nv.shown)) ldHide(); }
 }
 function api(action, payload, quiet) {
   var p = apiCore(action, payload, quiet);
@@ -3875,73 +3869,35 @@ function route(name) {
   var ld = navLdStart(name, it[2]);
   try { var pr = PAGES[name](box); if (pr && pr.catch) pr.catch(function (e) { box.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; }); navLdWait(ld, pr); return pr; } catch (e) { box.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; navLdWait(ld, null); }
 }
-/* ===== Cargador al cambiar de sección =====
-   · Barra fina arriba: siempre (da sensación de respuesta inmediata).
-   · Tarjeta con anillo, ícono de la sección y porcentaje: solo si la carga dura más de 160 ms (sin parpadeos).
-   · Termina cuando la sección terminó de pintarse Y no quedan consultas al servidor en curso (máx. 15 s). */
-var NAVLD = { seq: 0, pend: 0, cur: null, bar: null, el: null };
+/* Al cambiar de sección se usa el mismo cargador (logo, nombre y conteo), solo si la carga dura más de 160 ms */
+var NAVLD = { pend: 0, cur: null };
 (function () { // cuenta las consultas al servidor en curso
   var raw = apiRaw;
   apiRaw = function () { NAVLD.pend++; var p; try { p = Promise.resolve(raw.apply(this, arguments)); } catch (e) { NAVLD.pend = Math.max(0, NAVLD.pend - 1); throw e; } p.then(dec, dec); return p; };
   function dec() { NAVLD.pend = Math.max(0, NAVLD.pend - 1); }
 })();
-function navLdEls() {
-  if (!NAVLD.bar) { NAVLD.bar = document.createElement('div'); NAVLD.bar.id = 'navbar'; document.body.appendChild(NAVLD.bar); }
-  if (!NAVLD.el) {
-    var d = document.createElement('div'); d.id = 'navld'; d.setAttribute('role', 'status'); d.setAttribute('aria-live', 'polite');
-    d.innerHTML = '<div class="nl-card"><div class="nl-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="nl-tr" cx="60" cy="60" r="52"/><circle class="nl-pg" cx="60" cy="60" r="52"/></svg><span class="nl-ic"></span></div><div class="nl-pct"><b>0</b><small>%</small></div><div class="nl-tt"></div><div class="nl-sub"></div></div>';
-    document.body.appendChild(d); NAVLD.el = d;
-  }
+function navLdShow(st) {
+  var m = document.getElementById('ldmsg'); if (m) m.textContent = 'Cargando ' + st.label;
+  st.shown = true; ldShow();
 }
 function navLdStart(name, label) {
-  navLdEls();
-  var prev = NAVLD.cur; if (prev) { cancelAnimationFrame(prev.raf); clearTimeout(prev.timer); prev.dead = true; }
-  var boot = document.getElementById('bootld'), st = { p: 0, done: false, shown: false, dead: false, t0: Date.now(), boot: !!(boot && !boot.classList.contains('off')), name: name, label: label };
-  NAVLD.cur = st; document.body.classList.add('navld');
-  var bar = NAVLD.bar; bar.style.transition = 'none'; bar.style.width = '0'; void bar.offsetWidth; bar.style.transition = ''; bar.classList.add('on');
-  if (prev && prev.shown && !st.boot) navLdShow(st); // ya se veía la tarjeta: continúa sin parpadear
-  else st.timer = setTimeout(function () { if (!st.dead && !st.done && !st.boot) navLdShow(st); }, 160);
-  (function tick() { // avanza rápido al inicio y cada vez más lento hasta ~92 % mientras espera
-    if (st.dead) return;
-    if (!st.done) st.p += (92 - st.p) * (st.p < 40 ? 0.08 : st.p < 75 ? 0.035 : 0.012);
-    else st.p += (100 - st.p) * 0.35;
-    navLdPaint(st);
-    if (st.done && st.p > 99.5) { st.p = 100; navLdPaint(st); navLdEnd(st); return; }
-    st.raf = requestAnimationFrame(tick);
-  })();
+  var prev = NAVLD.cur, sigue = !!(prev && !prev.dead && prev.shown);
+  if (prev) { clearTimeout(prev.timer); prev.dead = true; }
+  var st = { shown: false, dead: false, t0: Date.now(), label: label }, ld = document.getElementById('bootld');
+  NAVLD.cur = st;
+  if (sigue) navLdShow(st);
+  else if (ld && ld.classList.contains('off')) st.timer = setTimeout(function () { if (!st.dead) navLdShow(st); }, 160);
   return st;
-}
-function navLdShow(st) {
-  var el = NAVLD.el, main = document.querySelector('.main'), top = document.querySelector('header.top'), r = main ? main.getBoundingClientRect() : { left: 0, width: innerWidth }, t = top ? Math.max(0, top.getBoundingClientRect().bottom) : 0;
-  el.style.left = Math.max(0, r.left) + 'px'; el.style.width = (r.width || innerWidth) + 'px'; el.style.top = t + 'px'; el.style.height = (innerHeight - t) + 'px';
-  var ic = document.querySelector('.nav-i[data-r="' + st.name + '"] .ic');
-  el.querySelector('.nl-ic').innerHTML = ic ? ic.innerHTML : '⏳';
-  el.querySelector('.nl-tt').textContent = 'Cargando ' + st.label;
-  el.classList.remove('ok'); el.classList.add('on'); st.shown = true;
-}
-function navLdPaint(st) {
-  var v = Math.min(100, Math.round(st.p)); NAVLD.bar.style.width = st.p + '%';
-  if (!st.shown) return;
-  var el = NAVLD.el;
-  el.querySelector('.nl-pct b').textContent = v;
-  el.querySelector('.nl-pg').style.strokeDashoffset = (326.73 * (1 - st.p / 100)).toFixed(1);
-  el.querySelector('.nl-sub').textContent = v >= 100 ? '¡Listo!' : v < 30 ? 'Conectando con el servidor…' : v < 70 ? 'Obteniendo la información…' : 'Preparando la vista…';
-  el.classList.toggle('ok', v >= 100);
 }
 function navLdWait(st, pr) {
   Promise.resolve(pr).catch(function () {}).then(function () {
     (function chk() { // espera también las consultas que la sección lanza por su cuenta (listas, gráficos…)
       if (st.dead) return;
       if (NAVLD.pend > 0 && Date.now() - st.t0 < 15000) { setTimeout(chk, 60); return; }
-      st.done = true; clearTimeout(st.timer);
+      st.dead = true; clearTimeout(st.timer);
+      if (st.shown && !LD.n) ldHide();
     })();
   });
-}
-function navLdEnd(st) {
-  if (st.dead) return; st.dead = true;
-  var bar = NAVLD.bar, el = NAVLD.el;
-  setTimeout(function () { if (NAVLD.cur === st) { bar.classList.remove('on'); document.body.classList.remove('navld'); } }, 200);
-  setTimeout(function () { if (NAVLD.cur === st) el.classList.remove('on'); }, st.shown ? 260 : 0);
 }
 async function sellersOpts(all) { if (!S.sellers) S.sellers = await api('sellersLite', {}, true); return S.sellers.filter(function (s) { return all || s.activo; }).map(function (s) { return { v: s.id, l: s.nombre + (s.activo ? '' : ' (inactivo)') }; }); }
 async function projOpts() { var r = await api('projectsLite', {}, true); return r.map(function (x) { return { v: x.id, l: x.nombre + (x.estado === 'ACTIVO' ? '' : ' (inactivo)') }; }); }
