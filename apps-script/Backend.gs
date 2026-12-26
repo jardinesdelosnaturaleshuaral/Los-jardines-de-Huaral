@@ -1023,6 +1023,7 @@ function apiSaleTicket(user, p) {
     .sort(function (a, b) { return String(a.FECHA_OPERACION) < String(b.FECHA_OPERACION) ? -1 : 1; })
     .map(function (pg) { return { fecha: String(pg.FECHA_OPERACION || pg.FECHA_REGISTRO || '').substr(0, 10), banco: pg.BANCO, operacion: pg.NUMERO_OPERACION, tipo: pg.TIPO_PAGO, monto: num(pg.MONTO), moneda: pg.MONEDA || v.MONEDA, montoOrig: pg.MONEDA_ORIGINAL ? num(pg.MONTO_ORIGINAL) : '', monedaOrig: pg.MONEDA_ORIGINAL || '', tc: pg.TIPO_CAMBIO || '' }; });
   var total = num(v.PRECIO_TOTAL), pagado = round2(pays.reduce(function (a, x) { return a + x.monto; }, 0)), saldo = round2(Math.max(total - pagado, 0));
+  pays = pays.map(function (x) { if (x.monedaOrig) { x.monto = x.montoOrig; x.moneda = x.monedaOrig; x.montoOrig = x.monedaOrig = x.tc = ''; } return x; });
   audit(user, 'TICKET_VENTA', 'VENTA', v.ID_VENTA, v.CODIGO_VENTA);
   return {
     empresa: { nombre: cfg('RAZON_SOCIAL', '') || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: cfg('NOMBRE_EMPRESA', ''), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', ''), correo: cfg('CORREO_EMPRESA', '') },
@@ -1193,6 +1194,8 @@ function findDuplicates(c) {
 }
 // Pago en otra moneda (ej. venta en US$ pagada en soles): MONTO/MONEDA = lo que se acredita a la operación;
 // MONTO_ORIGINAL/MONEDA_ORIGINAL/TIPO_CAMBIO = lo que dice el voucher y el cambio usado. Así saldos, comisiones e informes no cambian.
+// Importe y moneda tal como se digitaron (un pago en S/ se muestra y suma en S/). El saldo de la venta sigue usando MONTO.
+function realPay(g) { var o = {}; for (var k in g) o[k] = g[k]; if (g.MONEDA_ORIGINAL) { o.MONTO = num(g.MONTO_ORIGINAL); o.MONEDA = g.MONEDA_ORIGINAL; o.MONTO_ORIGINAL = ''; o.MONEDA_ORIGINAL = ''; o.TIPO_CAMBIO = ''; } return o; }
 function payEnsure() { var h = headers('PAGOS'); if (h.indexOf('MONTO_ORIGINAL') < 0 || h.indexOf('MONEDA_ORIGINAL') < 0 || h.indexOf('TIPO_CAMBIO') < 0 || h.indexOf('ID_GRUPO_PAGO') < 0) initSheets(); }
 function convPay(monto, monPago, monOp, tcIn) {
   if (monPago === monOp) return { acreditado: monto, tc: '' };
@@ -1271,7 +1274,7 @@ function apiPaymentsList(user, p) {
   rows = rows.filter(function (g) { if (!p.q) return true; var t = (g.NUMERO_OPERACION + ' ' + g.BANCO + ' ' + (cm[g.ID_CLIENTE] ? cm[g.ID_CLIENTE].NOMBRE_COMPLETO : '') + ' ' + (lm[g.ID_LOTE] ? lm[g.ID_LOTE].CODIGO_LOTE : '')).toLowerCase(); return t.indexOf(String(p.q).toLowerCase()) >= 0; });
   var r = pageOf(sortDesc(rows.slice(), 'FECHA_REGISTRO'), p);
   r.rows = r.rows.map(function (g) {
-    var o = stripRow(g); delete o.HASH_COMPROBANTE; delete o.QR_CONTENIDO; delete o.ARCHIVO_VOUCHER;
+    var o = stripRow(realPay(g)); delete o.HASH_COMPROBANTE; delete o.QR_CONTENIDO; delete o.ARCHIVO_VOUCHER;
     o.CLIENTE = cm[g.ID_CLIENTE] ? cm[g.ID_CLIENTE].NOMBRE_COMPLETO : ''; o.LOTE = lm[g.ID_LOTE] ? lm[g.ID_LOTE].CODIGO_LOTE : ''; o.VENDEDOR = sm[g.ID_VENDEDOR] || '';
     o.CODIGO_VENTA = vm[g.ID_VENTA] ? vm[g.ID_VENTA].CODIGO_VENTA : ''; var c = compm[g.ID_PAGO]; o.DUPLICADO_DE = c ? c.DUPLICADO_DE : ''; o.TIENE_QR = !!(c && c.QR_CONTENIDO);
     return o;
@@ -1306,10 +1309,10 @@ function apiVoucherReview(user, p) {
     var rc = venta ? recalcSale(venta.ID_VENTA) : null;
     var refs = { cli: pg.ID_CLIENTE, proj: pg.ID_PROYECTO, lot: pg.ID_LOTE, op: pg.ID_VENTA || pg.ID_SEPARACION };
     var lbl = { APROBADO: 'aprobado', RECHAZADO: 'rechazado', OBSERVADO: 'observado' }[nuevo] || nuevo.toLowerCase();
-    logActivity(pg.ID_VENDEDOR, 'PAGO_' + nuevo, 'Pago ' + lbl + ': ' + money(pg.MONTO, pg.MONEDA) + ' (op. ' + pg.NUMERO_OPERACION + ')', refs, { origen: 'AUTOMATICO', key: 'PAGOEST|' + pg.ID_PAGO + '|' + nuevo + '|' + ts });
+    logActivity(pg.ID_VENDEDOR, 'PAGO_' + nuevo, 'Pago ' + lbl + ': ' + money(realPay(pg).MONTO, realPay(pg).MONEDA) + ' (op. ' + pg.NUMERO_OPERACION + ')', refs, { origen: 'AUTOMATICO', key: 'PAGOEST|' + pg.ID_PAGO + '|' + nuevo + '|' + ts });
     audit(user, 'VOUCHER_' + dec, 'PAGO', pg.ID_PAGO, obs);
-    var det = '<p>Banco: ' + esc(pg.BANCO) + '<br>N.º de operación: ' + esc(pg.NUMERO_OPERACION) + '<br>Importe: ' + (pg.MONEDA_ORIGINAL ? money(pg.MONTO_ORIGINAL, pg.MONEDA_ORIGINAL) + ' (= ' + money(pg.MONTO, pg.MONEDA) + ' a T.C. ' + esc(pg.TIPO_CAMBIO) + ')' : money(pg.MONTO, pg.MONEDA)) + (obs ? '<br>Observación: ' + esc(obs) : '') + '</p>';
-    notifyEvent('PAGO_' + nuevo + '_' + ts.replace(/\D/g, ''), pg.ID_PAGO, 'PAGO', pg.ID_VENDEDOR, 'Pago ' + lbl + ' - ' + money(pg.MONTO, pg.MONEDA), '<p>El voucher fue <b>' + lbl + '</b> por la administración.</p>' + det);
+    var det = '<p>Banco: ' + esc(pg.BANCO) + '<br>N.º de operación: ' + esc(pg.NUMERO_OPERACION) + '<br>Importe: ' + money(realPay(pg).MONTO, realPay(pg).MONEDA) + (obs ? '<br>Observación: ' + esc(obs) : '') + '</p>';
+    notifyEvent('PAGO_' + nuevo + '_' + ts.replace(/\D/g, ''), pg.ID_PAGO, 'PAGO', pg.ID_VENDEDOR, 'Pago ' + lbl + ' - ' + money(realPay(pg).MONTO, realPay(pg).MONEDA), '<p>El voucher fue <b>' + lbl + '</b> por la administración.</p>' + det);
     if (rc && rc.completado) {
       notifyEvent('PAGO_COMPLETADO', rc.venta.ID_VENTA, 'VENTA', pg.ID_VENDEDOR, 'Pago completado al 100% - ' + rc.venta.CODIGO_VENTA, '<p>La venta <b>' + esc(rc.venta.CODIGO_VENTA) + '</b> alcanzó el 100% del precio mediante pagos aprobados.</p>');
       logActivity(pg.ID_VENDEDOR, 'VENTA_PAGADA', 'Venta ' + rc.venta.CODIGO_VENTA + ' pagada al 100%', refs, { origen: 'AUTOMATICO', key: 'VTAPAG|' + rc.venta.ID_VENTA });
@@ -1469,7 +1472,7 @@ function apiNotificationsList(user, p) {
 
 // ================================================================= dashboard
 function ym(s) { return String(s || '').substr(0, 7); }
-function moneyBy(rows, field) { var o = emptyMoney(); rows.forEach(function (r) { if (o[r.MONEDA] !== undefined) o[r.MONEDA] = round2(o[r.MONEDA] + num(r[field])); }); return o; }
+function moneyBy(rows, field) { if (field === 'MONTO') rows = rows.map(realPay); var o = emptyMoney(); rows.forEach(function (r) { if (o[r.MONEDA] !== undefined) o[r.MONEDA] = round2(o[r.MONEDA] + num(r[field])); }); return o; }
 function monthsBack(n) { var out = [], d = new Date(); for (var i = n - 1; i >= 0; i--) { var x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push(Utilities.formatDate(x, tzName(), 'yyyy-MM')); } return out; }
 // Tipo de cambio leído de forma segura: Sheets en español (Perú) convierte «3.468» en 3468 (el punto es separador de miles).
 function tcParse(v) { var n = num(v); while (n >= 20) n = n / 10; return n > 2 && n < 8 ? Math.round(n * 10000) / 10000 : 0; }
@@ -1550,8 +1553,8 @@ function apiDashboard(user, p) {
       ventasPEN: months.map(function (m) { return sumBy(sales.filter(function (v) { return ym(v.FECHA_VENTA) === m; }), 'PEN', 'PRECIO_TOTAL'); }),
       ventasUSD: months.map(function (m) { return sumBy(sales.filter(function (v) { return ym(v.FECHA_VENTA) === m; }), 'USD', 'PRECIO_TOTAL'); }),
       ventasCant: months.map(function (m) { return sales.filter(function (v) { return ym(v.FECHA_VENTA) === m; }).length; }),
-      ingresosPEN: months.map(function (m) { return sumBy(approved.filter(function (g) { return ym(g.FECHA_OPERACION) === m; }), 'PEN', 'MONTO'); }),
-      ingresosUSD: months.map(function (m) { return sumBy(approved.filter(function (g) { return ym(g.FECHA_OPERACION) === m; }), 'USD', 'MONTO'); }),
+      ingresosPEN: months.map(function (m) { return sumBy(approved.map(realPay).filter(function (g) { return ym(g.FECHA_OPERACION) === m; }), 'PEN', 'MONTO'); }),
+      ingresosUSD: months.map(function (m) { return sumBy(approved.map(realPay).filter(function (g) { return ym(g.FECHA_OPERACION) === m; }), 'USD', 'MONTO'); }),
       pagosEstado: ['APROBADO', EST_PEND, EST_DUP, 'OBSERVADO', 'RECHAZADO'].map(function (s) { return { estado: s, n: pays.filter(function (g) { return g.ESTADO_VALIDACION === s; }).length }; })
     }
   };
@@ -1800,7 +1803,7 @@ function aiSnapshot() {
     recaudacion_aprobada: { total: moneyBy(apr, 'MONTO'), mes: moneyBy(apr.filter(function (g) { return ym(g.FECHA_OPERACION) === today.substr(0, 7); }), 'MONTO'), hoy: moneyBy(apr.filter(function (g) { return String(g.FECHA_OPERACION).substr(0, 10) === today; }), 'MONTO') },
     saldos_pendientes: moneyBy(readAll('VENTAS').filter(function (v) { return v.ESTADO_VENTA === 'ACTIVA'; }), 'SALDO_PENDIENTE'),
     comisiones: { pendientes: moneyBy(readAll('COMISIONES').filter(function (c) { return c.ESTADO === 'PENDIENTE'; }), 'MONTO_COMISION'), habilitadas: moneyBy(readAll('COMISIONES').filter(function (c) { return c.ESTADO === 'HABILITADA'; }), 'MONTO_COMISION'), pagadas: moneyBy(readAll('COMISIONES').filter(function (c) { return c.ESTADO === 'PAGADA'; }), 'MONTO_COMISION') },
-    vouchers_pendientes: pays.filter(function (g) { return g.ESTADO_VALIDACION === EST_PEND || g.ESTADO_VALIDACION === EST_DUP || g.ESTADO_VALIDACION === 'OBSERVADO'; }).slice(0, 25).map(function (g) { return { id_pago: g.ID_PAGO, vendedor: sm[g.ID_VENDEDOR] || '', banco: g.BANCO, operacion: g.NUMERO_OPERACION, monto: g.MONTO, moneda: g.MONEDA, estado: g.ESTADO_VALIDACION, fecha: g.FECHA_OPERACION }; }),
+    vouchers_pendientes: pays.filter(function (g) { return g.ESTADO_VALIDACION === EST_PEND || g.ESTADO_VALIDACION === EST_DUP || g.ESTADO_VALIDACION === 'OBSERVADO'; }).slice(0, 25).map(function (g) { return { id_pago: g.ID_PAGO, vendedor: sm[g.ID_VENDEDOR] || '', banco: g.BANCO, operacion: g.NUMERO_OPERACION, monto: realPay(g).MONTO, moneda: realPay(g).MONEDA, estado: g.ESTADO_VALIDACION, fecha: g.FECHA_OPERACION }; }),
     posibles_duplicados: readAll('COMPROBANTES').filter(function (c) { return c.DUPLICADO_DE; }).slice(0, 15).map(function (c) { return { id_pago: c.ID_PAGO, estado: c.ESTADO, duplicado_de: c.DUPLICADO_DE }; })
   };
 }
@@ -2009,7 +2012,7 @@ function apiPaymentDelete(user, p) {
     if (g.ARCHIVO_VOUCHER && !shared(g.ARCHIVO_VOUCHER) && !comps.some(function (c) { return c.ID_ARCHIVO_DRIVE === g.ARCHIVO_VOUCHER; })) trashDriveFile(g.ARCHIVO_VOUCHER);
     deleteRows('COMPROBANTES', 'ID_COMPROBANTE', comps.map(function (c) { return c.ID_COMPROBANTE; }));
     deleteRows('PAGOS', 'ID_PAGO', [id]);
-    audit(user, 'PAGO_ELIMINAR', 'PAGO', id, g.BANCO + ' op. ' + g.NUMERO_OPERACION + ' ' + money(g.MONTO, g.MONEDA) + ' (' + g.ESTADO_VALIDACION + ')');
+    audit(user, 'PAGO_ELIMINAR', 'PAGO', id, g.BANCO + ' op. ' + g.NUMERO_OPERACION + ' ' + money(realPay(g).MONTO, realPay(g).MONEDA) + ' (' + g.ESTADO_VALIDACION + ')');
     return true;
   });
 }
@@ -2921,7 +2924,7 @@ function dashFinance(user, sales, pays) {
   });
   var seps = own(user, readAll('SEPARACIONES')).filter(function (s) { return s.ESTADO === 'PENDIENTE' || s.ESTADO === 'CONFIRMADA'; }), sepAct = {};
   seps.forEach(function (s) { sepAct[s.ID_SEPARACION] = 1; }); f.separaciones.n = seps.length;
-  pays.forEach(function (g) {
+  pays.map(realPay).forEach(function (g) {
     var st = g.ESTADO_VALIDACION;
     if (st === EST_PEND || st === EST_DUP || st === 'OBSERVADO') { add(f.porValidar, g.MONEDA, g.MONTO); f.porValidarN++; return; }
     if (st !== 'APROBADO') return;
@@ -2942,12 +2945,13 @@ function apiPaymentReceipt(user, p) {
   return receiptData(g, user.NOMBRE_COMPLETO);
 }
 function receiptData(g, por) {
+  var gr = realPay(g);
   var venta = g.ID_VENTA ? findOne('VENTAS', 'ID_VENTA', g.ID_VENTA) : (g.ID_SEPARACION ? readAll('VENTAS').filter(function (v) { return v.ID_SEPARACION === g.ID_SEPARACION && v.ESTADO_VENTA !== 'ANULADA'; })[0] : null);
   var sep = g.ID_SEPARACION ? findOne('SEPARACIONES', 'ID_SEPARACION', g.ID_SEPARACION) : null;
   var cli = findOne('CLIENTES', 'ID_CLIENTE', g.ID_CLIENTE) || {}, lot = findOne('LOTES', 'ID_LOTE', g.ID_LOTE) || {}, pr = findOne('PROYECTOS', 'ID_PROYECTO', g.ID_PROYECTO) || {};
   function key(x) { return String(x.FECHA_OPERACION || '') + '|' + String(x.FECHA_REGISTRO || '') + '|' + x.ID_PAGO; }
-  var r = { pago: { id: g.ID_PAGO, fecha: String(g.FECHA_OPERACION || '').substr(0, 10), banco: g.BANCO, operacion: g.NUMERO_OPERACION, tipo: g.TIPO_PAGO, monto: num(g.MONTO), moneda: g.MONEDA,
-      montoOrig: g.MONEDA_ORIGINAL ? num(g.MONTO_ORIGINAL) : '', monedaOrig: g.MONEDA_ORIGINAL || '', tc: g.TIPO_CAMBIO || '', compartido: !!g.ID_GRUPO_PAGO, aprobado: String(g.FECHA_VALIDACION || '').substr(0, 10) },
+  var r = { pago: { id: g.ID_PAGO, fecha: String(g.FECHA_OPERACION || '').substr(0, 10), banco: g.BANCO, operacion: g.NUMERO_OPERACION, tipo: g.TIPO_PAGO, monto: num(gr.MONTO), moneda: gr.MONEDA,
+      montoOrig: '', monedaOrig: '', tc: '', compartido: !!g.ID_GRUPO_PAGO, aprobado: String(g.FECHA_VALIDACION || '').substr(0, 10) },
     cliente: { nombre: cli.NOMBRE_COMPLETO || '', dni: cli.DNI || '' }, lote: { codigo: lot.CODIGO_LOTE || '', manzana: lot.MANZANA || '', area: num(lot.AREA_M2), proyecto: pr.NOMBRE || '' },
     empresa: { nombre: cfg('RAZON_SOCIAL', '') || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: cfg('NOMBRE_EMPRESA', ''), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', '') },
     emitido: nowStr(), por: por, vendedor: sellerName(g.ID_VENDEDOR) };
@@ -3052,7 +3056,7 @@ function apiPortalData(_u, p, token) {
     var l = lm[idLote] || {}, pr = pm[idProy] || {};
     return { proyecto: pr.NOMBRE || '', ubicacion: [pr.DIRECCION, pr.DISTRITO, pr.PROVINCIA].filter(Boolean).join(', '), codigo: l.CODIGO_LOTE || '', manzana: l.MANZANA || '', area: num(l.AREA_M2) };
   }
-  function payOut(g) { return { voucher: !!(g.ARCHIVO_VOUCHER || g.ID_COMPROBANTE), id: g.ID_PAGO, fecha: String(g.FECHA_OPERACION || '').substr(0, 10), tipo: g.TIPO_PAGO, monto: num(g.MONTO), moneda: g.MONEDA, montoOrig: g.MONEDA_ORIGINAL ? num(g.MONTO_ORIGINAL) : '', monedaOrig: g.MONEDA_ORIGINAL || '', banco: g.BANCO, estado: g.ESTADO_VALIDACION === 'APROBADO' ? 'APROBADO' : (g.ESTADO_VALIDACION === 'RECHAZADO' ? 'RECHAZADO' : 'EN REVISIÓN') }; }
+  function payOut(p0) { var g = realPay(p0); return { voucher: !!(g.ARCHIVO_VOUCHER || g.ID_COMPROBANTE), id: g.ID_PAGO, fecha: String(g.FECHA_OPERACION || '').substr(0, 10), tipo: g.TIPO_PAGO, monto: num(g.MONTO), moneda: g.MONEDA, montoOrig: g.MONEDA_ORIGINAL ? num(g.MONTO_ORIGINAL) : '', monedaOrig: g.MONEDA_ORIGINAL || '', banco: g.BANCO, estado: g.ESTADO_VALIDACION === 'APROBADO' ? 'APROBADO' : (g.ESTADO_VALIDACION === 'RECHAZADO' ? 'RECHAZADO' : 'EN REVISIÓN') }; }
   function waAsesor(idV) { var c = readAll('CONTACTOS_WHATSAPP').filter(function (x) { return x.ID_VENDEDOR === idV && x.ESTADO === 'ACTIVO'; })[0] || readAll('CONTACTOS_WHATSAPP').filter(function (x) { return x.ID_VENDEDOR === 'GENERAL' && x.ESTADO === 'ACTIVO'; })[0]; return c ? waLink(c, 'Hola, soy ' + S0.nombre + ' (DNI ' + S0.dni + '). Tengo una consulta sobre mi lote.') : ''; }
   var items = [], convSeps = {};
   readAll('VENTAS').filter(function (v) { return ids[v.ID_CLIENTE] && v.ESTADO_VENTA !== 'ANULADA'; }).forEach(function (v) {
