@@ -5347,14 +5347,53 @@ function acReloj(root) {
   var iv = setInterval(tick, 1000); tick();
 }
 function acFila(a, botones) { return '<div class="cp-doc"><div><b>' + esc(a.titulo) + '</b><div class="small muted">' + (a.cliente ? esc(a.cliente) + ' · ' : '') + esc(a.estado) + (a.aceptado ? ' el ' + esc(a.aceptado) : '') + '</div>' + (a.estado === 'PENDIENTE' ? '<div class="small" data-acms="' + a.restante + '"></div>' : '') + '</div><div>' + botones + '</div></div>'; }
+async function acLib() {
+  if (!window.PDFLib) await new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'; s.onload = res; s.onerror = function () { s.remove(); rej(new Error('No se pudo cargar el editor de PDF. Revise su conexión.')); }; document.head.appendChild(s); });
+}
 // Une varios PDF (en base64) en uno solo.
 async function acUnir(lista) {
-  if (!window.PDFLib) await new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'; s.onload = res; s.onerror = function () { s.remove(); rej(new Error('No se pudo cargar el unificador de PDF. Revise su conexión.')); }; document.head.appendChild(s); });
+  await acLib();
   var doc = await PDFLib.PDFDocument.create();
   for (var i = 0; i < lista.length; i++) {
     var src = await PDFLib.PDFDocument.load(lista[i]);
     (await doc.copyPages(src, src.getPageIndices())).forEach(function (pg) { doc.addPage(pg); });
   }
+  return doc.saveAsBase64();
+}
+// Todos los anexos en UNA sola hoja A4: cuadrícula que achica las imágenes según cuántas sean.
+async function acHojaAnexos(imgs) {
+  await acLib();
+  var P = PDFLib, doc = await P.PDFDocument.create(), pg = doc.addPage([595.28, 841.89]);
+  var font = await doc.embedFont(P.StandardFonts.HelveticaBold), negro = P.rgb(0, 0, 0);
+  var cols = imgs.length === 1 ? 1 : imgs.length > 6 ? 3 : 2, filas = Math.ceil(imgs.length / cols);
+  var x0 = 45, arriba = 778, abajo = 45, cw = (595.28 - 90) / cols, ch = (arriba - abajo) / filas;
+  pg.drawText('ANEXOS', { x: (595.28 - font.widthOfTextAtSize('ANEXOS', 13)) / 2, y: 794, size: 13, font: font, color: P.rgb(0.12, 0.32, 0.19) });
+  for (var i = 0; i < imgs.length; i++) {
+    var x = x0 + (i % cols) * cw, y = arriba - Math.floor(i / cols) * ch, t = 'ANEXO ' + (i + 1) + ': ' + imgs[i].t;
+    pg.drawRectangle({ x: x, y: y - ch, width: cw, height: ch, borderWidth: 0.7, borderColor: P.rgb(0.72, 0.72, 0.72) });
+    pg.drawText(t, { x: x + (cw - font.widthOfTextAtSize(t, 9)) / 2, y: y - 15, size: 9, font: font, color: negro });
+    var img = await doc.embedJpg(imgs[i].base64), d = img.scaleToFit(cw - 16, ch - 32);
+    pg.drawImage(img, { x: x + (cw - d.width) / 2, y: y - 24 - (ch - 32 - d.height) / 2 - d.height, width: d.width, height: d.height });
+  }
+  return doc.saveAsBase64();
+}
+// Logo y proyecto en todas las páginas. Cada página se reduce un 6 % para que el membrete nunca tape el contenido.
+async function acSellar(b64, m) {
+  await acLib();
+  var P = PDFLib, src = await P.PDFDocument.load(b64), doc = await P.PDFDocument.create();
+  var pags = await doc.embedPdf(src, src.getPageIndices()), font = await doc.embedFont(P.StandardFonts.Helvetica), bold = await doc.embedFont(P.StandardFonts.HelveticaBold);
+  var logo = m.logo ? await (m.mime === 'image/png' ? doc.embedPng(m.logo) : doc.embedJpg(m.logo)) : null;
+  var verde = P.rgb(0.12, 0.32, 0.19), gris = P.rgb(0.35, 0.35, 0.35);
+  var limpio = function (t) { return String(t || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, ''); };
+  pags.forEach(function (e) {
+    var w = e.width, h = e.height, pg = doc.addPage([w, h]);
+    pg.drawPage(e, { x: w * 0.03, y: 0, width: w * 0.94, height: h * 0.94 });
+    if (logo) { var d = logo.scaleToFit(120, 46); pg.drawImage(logo, { x: 45, y: h - 58 + (46 - d.height) / 2, width: d.width, height: d.height }); }
+    var texto = function (t, f, size, y, color) { t = limpio(t); while (size > 6 && f.widthOfTextAtSize(t, size) > w - 220) size -= 0.5; pg.drawText(t, { x: w - 45 - f.widthOfTextAtSize(t, size), y: y, size: size, font: f, color: color }); };
+    texto(m.titulo, bold, 13, h - 33, verde);
+    texto(String(m.sub).replace(/([^,·\s][^,·]*), \1(?=,|$)/, '$1'), font, 8.5, h - 47, gris);
+    pg.drawLine({ start: { x: 45, y: h - 63 }, end: { x: w - 45, y: h - 63 }, thickness: 2, color: verde });
+  });
   return doc.saveAsBase64();
 }
 async function acImg(file) {
@@ -5366,7 +5405,7 @@ async function acImg(file) {
 async function acVer(action, a, final, onAccept, previo, onPublicar) {
   try {
     var f = previo || await api(action, { id: a.id, final: final });
-    var partes = f.original ? [f.original, f.base64] : f.anexos ? [f.base64, f.anexos] : null;
+    var partes = f.original ? [f.original, f.membrete ? await acSellar(f.base64, f.membrete) : f.base64] : f.anexos ? [f.base64, f.anexos] : null;
     if (partes) f = { nombre: f.nombre, base64: await acUnir(partes) };
     var bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     var firmar = onAccept ? '<hr><label class="chk"><input type="checkbox" data-ok> He leído todo el documento y lo acepto libremente</label><label class="f"><span class="lt">Confirme con su clave de 6 dígitos</span><input type="password" inputmode="numeric" maxlength="6" data-pin></label><button class="btn btn-primary" data-si>✔ Acepto el acuerdo</button>' : '';
@@ -5435,8 +5474,12 @@ PAGES.acuerdos = async function (box) {
           for (var i = 0; i < fs.length; i++) d.anexos.push({ t: grupos[g][1], base64: await acImg(fs[i]) });
         }
         if (d.anexos.length > 8) throw new Error('Máximo 8 imágenes');
-        var f = await api('acuerdoPreview', d);
-        if (d.base64 && f.anexos) { d.base64 = await acUnir([d.base64, f.anexos]); d.anexos = []; f = { titulo: f.titulo, nombre: f.nombre, base64: d.base64 }; }
+        var imgs = d.anexos; d.anexos = []; // la hoja de anexos se arma aquí, no en el servidor
+        var f = await api('acuerdoPreview', d), pdf = f.base64;
+        if (imgs.length) pdf = await acUnir([pdf, await acHojaAnexos(imgs)]);
+        d.base64 = await acSellar(pdf, f.membrete);
+        if (!f.membrete.logo) toast('No se encontró el logo: súbalo en Configuración (PNG o JPG)', 'err');
+        f = { titulo: f.titulo, nombre: f.nombre, base64: d.base64 };
         acVer(null, { titulo: f.titulo }, false, null, f, async function () { await api('acuerdoSave', d); m.close(); toast('Acuerdo publicado', 'ok'); route('acuerdos'); });
         return false;
       } });
