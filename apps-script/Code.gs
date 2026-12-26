@@ -34,6 +34,11 @@ function routes() {
   portalAcuerdoFile: { roles: 'PUBLIC', fn: apiPortalAcuerdoFile },
   portalAcuerdoAceptar: { roles: 'PUBLIC', fn: apiPortalAcuerdoAceptar },
   acuerdosList: { roles: [A], fn: apiAcuerdosList },
+  // ---- firmas de la propietaria y del vendedor (cada función valida que el usuario sea el firmante asignado)
+  acuerdoFirmantes: { roles: [A], fn: apiAcuerdoFirmantes },
+  acuerdosMios: { roles: BOTH, fn: apiAcuerdosMios },
+  acuerdoFirmaFile: { roles: BOTH, fn: apiAcuerdoFirmaFile },
+  acuerdoFirmaSubmit: { roles: BOTH, fn: apiAcuerdoFirmaSubmit },
   acuerdoPreview: { roles: [A], fn: apiAcuerdoPreview },
   acuerdoSave: { roles: [A], fn: apiAcuerdoSave },
   acuerdoFile: { roles: [A], fn: apiAcuerdoFile },
