@@ -37,6 +37,7 @@ function routes() {
   acuerdoPreview: { roles: [A], fn: apiAcuerdoPreview },
   acuerdoSave: { roles: [A], fn: apiAcuerdoSave },
   acuerdoFile: { roles: [A], fn: apiAcuerdoFile },
+  acuerdoEliminar: { roles: [A], fn: apiAcuerdoEliminar },
   acuerdoAnular: { roles: [A], fn: apiAcuerdoAnular },
   // ---- sesión
   logout: { roles: BOTH, fn: apiLogout },
