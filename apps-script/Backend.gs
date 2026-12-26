@@ -3118,14 +3118,25 @@ function apiPortalVoucher(_u, p, token) {
 var AC = 'ACUERDOS';
 function acEsc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function acHash(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
-function acAnexos(a) {
-  return JSON.parse(a.ANEXOS || '[]').map(function (x, i) {
-    var b = DriveApp.getFileById(x.id).getBlob();
-    return '<div style="page-break-before:always;text-align:center"><h3>ANEXO ' + (i + 1) + ': ' + acEsc(x.t) + '</h3><img style="max-width:520px;max-height:780px" src="data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) + '"></div>';
+function acAnexosHtml(list) {
+  return list.map(function (x, i) {
+    var b = x.blob;
+    return '<div style="page-break-before:always;text-align:center"><h3>ANEXO ' + (i + 1) + ': ' + acEsc(x.t) + '</h3><img style="max-width:520px;max-height:760px" src="data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) + '"></div>';
   }).join('');
 }
-function acPdf(titulo, texto, constancia, anexos) {
-  var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify"><h2 style="text-align:center">' + acEsc(titulo) + '</h2><div style="white-space:pre-wrap">' + acEsc(texto) + '</div>' +
+function acAnexos(a) { return acAnexosHtml(JSON.parse(a.ANEXOS || '[]').map(function (x) { return { t: x.t, blob: DriveApp.getFileById(x.id).getBlob() }; })); }
+// Encabezado con el logo de la empresa (Configuración) y el proyecto registrado en el sistema.
+function acCabecera(idProyecto) {
+  var pr = idProyecto ? findOne('PROYECTOS', 'ID_PROYECTO', idProyecto) || {} : {}, img = '';
+  try {
+    var url = String(cfg('LOGO_URL', '') || '');
+    if (/^https:\/\//i.test(url)) { var b = UrlFetchApp.fetch(url).getBlob(); img = '<img style="max-height:60px;max-width:150px" src="data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) + '">'; }
+  } catch (e) {}
+  return '<table style="width:100%;border-bottom:3px solid #1f5130;margin-bottom:14px"><tr><td>' + img + '</td><td style="text-align:right;color:#1f5130"><b style="font-size:14pt">' + acEsc(String(pr.NOMBRE || cfg('NOMBRE_EMPRESA', '')).toUpperCase()) + '</b><br><span style="font-size:9pt;color:#555">' +
+    acEsc(['Proyecto inmobiliario', [pr.DISTRITO, pr.PROVINCIA].filter(Boolean).join(', ')].filter(Boolean).join(' · ')) + '</span></td></tr></table>';
+}
+function acPdf(titulo, texto, constancia, anexos, cabecera) {
+  var h = '<html><body style="font-family:Arial;font-size:11pt;line-height:1.45;margin:30px;text-align:justify">' + (cabecera || '') + '<h2 style="text-align:center">' + acEsc(titulo) + '</h2><div style="white-space:pre-wrap">' + acEsc(texto) + '</div>' +
     (constancia ? '<hr><h3>CONSTANCIA DE CONSENTIMIENTO ELECTRÓNICO</h3><div style="white-space:pre-wrap">' + acEsc(constancia) + '</div>' : '') + (anexos || '') + '</body></html>';
   return Utilities.newBlob(h, 'text/html', 'a.html').getAs('application/pdf');
 }
@@ -3150,33 +3161,45 @@ function acArchivo(a, final) {
   if (!final && a.ID_ANEXOS_PDF) out.anexos = Utilities.base64Encode(DriveApp.getFileById(a.ID_ANEXOS_PDF).getBlob().getBytes());
   return out;
 }
-function apiAcuerdoSave(user, p) {
+// Arma el documento sin guardar nada: lo usan la vista previa y la publicación.
+function acBorrador(p) {
   var c = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.idCliente, 'Cliente', 40)); if (!c) throw new Error('Cliente no encontrado');
+  var pr = findOne('PROYECTOS', 'ID_PROYECTO', reqStr(p.idProyecto, 'Proyecto', 40)); if (!pr) throw new Error('Proyecto no encontrado');
   var horas = Math.floor(num(p.dias)) * 24 + Math.floor(num(p.horas)); if (!(horas > 0 && horas <= 8760)) throw new Error('Indique el plazo en días u horas');
-  var titulo = str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL';
-  var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, TITULO: titulo, TEXTO: '', VENCE: Date.now() + horas * 3600000, ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
-  var blob, folder = docFolder('CLIENTE', c.ID_CLIENTE);
-  if (headers(AC).indexOf('ANEXOS') < 0) initSheets();
-  var imgs = (p.anexos || []).slice(0, 8).map(function (x) {
+  var d = { c: c, horas: horas, idProyecto: pr.ID_PROYECTO, texto: '', anexos: '', titulo: str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL' };
+  d.imgs = (p.anexos || []).slice(0, 8).map(function (x) {
     var bytes = Utilities.base64Decode(x.base64), mime = sniffMime(bytes);
     if (mime !== 'image/jpeg' && mime !== 'image/png') throw new Error('Los anexos deben ser imágenes JPG o PNG');
-    return { t: str(x.t, 60), blob: Utilities.newBlob(bytes, mime, rec.ID_ACUERDO + '_anexo') };
+    return { t: str(x.t, 60), blob: Utilities.newBlob(bytes, mime, 'anexo') };
   });
-  rec.ANEXOS = JSON.stringify(imgs.map(function (x) { return { t: x.t, id: folder.createFile(x.blob).getId() }; }));
+  var cab = acCabecera(d.idProyecto);
   if (p.base64) {
-    var bytes = Utilities.base64Decode(p.base64);
-    if (sniffMime(bytes) !== 'application/pdf') throw new Error('El archivo no es un PDF válido');
-    if (bytes.length > APP.MAX_FILE_BYTES) throw new Error('El PDF es demasiado grande');
-    blob = Utilities.newBlob(bytes, 'application/pdf');
+    var pdf = Utilities.base64Decode(p.base64);
+    if (sniffMime(pdf) !== 'application/pdf') throw new Error('El archivo no es un PDF válido');
+    if (pdf.length > APP.MAX_FILE_BYTES) throw new Error('El PDF es demasiado grande');
+    d.blob = Utilities.newBlob(pdf, 'application/pdf');
+    if (d.imgs.length) d.anexosPdf = acPdf('ANEXOS', d.titulo, '', acAnexosHtml(d.imgs), cab);
   } else {
-    rec.TEXTO = str(p.texto, 20000) || acPlantilla(c, p);
-    blob = acPdf(titulo, rec.TEXTO, '', acAnexos(rec));
+    d.texto = str(p.texto, 20000) || 'Proyecto inmobiliario «' + pr.NOMBRE + '».\n\n' + acPlantilla(c, p);
+    d.blob = acPdf(d.titulo, d.texto, '', acAnexosHtml(d.imgs), cab);
   }
-  if (!rec.TEXTO && imgs.length) {
-    var an = folder.createFile(acPdf('ANEXOS', titulo, '', acAnexos(rec)).setName(rec.ID_ACUERDO + '_anexos.pdf'));
+  return d;
+}
+function apiAcuerdoPreview(user, p) {
+  var d = acBorrador(p), out = { nombre: 'vista_previa.pdf', titulo: 'Vista previa: ' + d.titulo, base64: Utilities.base64Encode(d.blob.getBytes()) };
+  if (d.anexosPdf) out.anexos = Utilities.base64Encode(d.anexosPdf.getBytes());
+  return out;
+}
+function apiAcuerdoSave(user, p) {
+  var d = acBorrador(p), c = d.c, folder = docFolder('CLIENTE', c.ID_CLIENTE);
+  if (headers(AC).indexOf('ID_PROYECTO') < 0) initSheets();
+  var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, ID_PROYECTO: d.idProyecto, TITULO: d.titulo, TEXTO: d.texto, VENCE: Date.now() + d.horas * 3600000, ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
+  rec.ANEXOS = JSON.stringify(d.imgs.map(function (x) { return { t: x.t, id: folder.createFile(x.blob.setName(rec.ID_ACUERDO + '_anexo')).getId() }; }));
+  if (d.anexosPdf) {
+    var an = folder.createFile(d.anexosPdf.setName(rec.ID_ACUERDO + '_anexos.pdf'));
     rec.ID_ANEXOS_PDF = an.getId(); rec.HASH_ANEXOS = acHash(an.getBlob().getBytes());
   }
-  var file = folder.createFile(blob.setName(rec.ID_ACUERDO + '.pdf'));
+  var file = folder.createFile(d.blob.setName(rec.ID_ACUERDO + '.pdf'));
   rec.ID_ARCHIVO_DRIVE = file.getId(); rec.HASH = acHash(file.getBlob().getBytes());
   withLock(function () { appendObj(AC, rec); });
   audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
@@ -3206,7 +3229,7 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
     if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
     var fecha = nowStr();
     var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '');
-    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a));
+    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a), acCabecera(a.ID_PROYECTO));
     var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
     audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
