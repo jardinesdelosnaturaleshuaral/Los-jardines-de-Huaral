@@ -5612,16 +5612,21 @@ function acFirmar(a) {
 }
 /* Editar acuerdo: recupera los datos y las hojas de anexos del PDF ya publicado */
 function acDatosTexto(t) {
-  t = String(t || '').replace(/\s+/g, ' ');
-  function busca(re) { var m = t.match(new RegExp(re.source.replace(/ /g, '\\s*'))); return m ? m.slice(1).map(function (x) { return x.trim(); }) : []; }
+  t = String(t || '').normalize('NFC').replace(/\s+/g, ' ');
+  // Tolera palabras partidas o pegadas: entre letra y letra puede haber (o faltar) un espacio.
+  function frase(f) { return f.split('').filter(function (c) { return c !== ' '; }).map(function (c) { return /[.\/():]/.test(c) ? '\\' + c : /[oó]/i.test(c) ? '[oóOÓ]' : c; }).join('\\s*'); }
+  function busca(re) { var m = t.match(new RegExp(re, 'i')); return m ? m.slice(1).map(function (x) { return String(x || '').trim(); }) : []; }
+  var MONTO = '\\s*S\\s*/\\.?\\s*([\\d][\\d.,\\s]*\\d|\\d)', FECHA = '\\s*(\\d(?:\\s*\\d){3}\\s*-(?:\\s*\\d){2}\\s*-(?:\\s*\\d){2}|\\d{1,2}\\s*/\\s*\\d{1,2}\\s*/\\s*\\d{4})';
+  function monto(v) { if (!v) return ''; v = v.replace(/\s/g, ''); if (/,\d{1,2}$/.test(v)) v = v.replace(/\./g, '').replace(',', '.'); else v = v.replace(/,/g, ''); return v; }
+  function fecha(v) { if (!v) return ''; v = v.replace(/\s/g, ''); var m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2); return /^\d{4}-\d\d-\d\d$/.test(v) ? v : ''; }
   var out = {};
   function pon(k, v) { if (v) out[k] = v; }
-  pon('importe', busca(/TERCERA\. LIQUIDACIÓN: Recibido S\/ ([\d.]+?)\. Retención/)[0]);
-  pon('retencion', busca(/Retención por gastos S\/ ([\d.]+?)\. A devolver/)[0]);
-  var e = busca(/adquisición de un lote, el (\d{4}-\d\d-\d\d), operación N\.º (.+?)\. SEGUNDA/);
-  pon('fechaEntrega', e[0]); pon('operacion', e[1]);
-  var c = busca(/a más tardar el (\d{4}-\d\d-\d\d) en: (.+?), asumiendo las comisiones/);
-  pon('fechaLimite', c[0]); pon('cuenta', c[1]);
+  pon('importe', monto(busca(frase('Recibido') + MONTO)[0] || busca(frase('entregó') + MONTO)[0]));
+  pon('retencion', monto(busca(frase('Retención por gastos') + MONTO)[0]));
+  pon('fechaEntrega', fecha(busca(frase('de un lote, el') + FECHA)[0]));
+  pon('operacion', (busca(frase('operación N.') + '\\s*[º°o]?\\s*([A-Za-z0-9\\- ]{1,40}?)\\s*\\.')[0] || '').replace(/\s/g, ''));
+  pon('fechaLimite', fecha(busca(frase('más tardar el') + FECHA)[0]));
+  pon('cuenta', busca(frase('más tardar el') + FECHA + '\\s*' + frase('en:') + '\\s*(.+?)\\s*,\\s*' + frase('asumiendo'))[1]);
   return out;
 }
 async function acLeerAnterior(id) {
@@ -5635,7 +5640,7 @@ async function acLeerAnterior(id) {
     if (/ANEXO\s*\d+\s*:/.test(todo)) anexos.push(n - 1);
     else texto += items.filter(function (x) { return x.transform[5] < alto - 66; }).map(function (x) { return x.str + (x.hasEOL ? ' ' : ''); }).join('') + ' '; // sin el membrete
   }
-  var out = { datos: acDatosTexto(texto), hojas: anexos.length, anexos: '' };
+  var out = { datos: acDatosTexto(texto), hojas: anexos.length, anexos: '', sinTexto: texto.replace(/\s/g, '').length < 80 };
   if (anexos.length) {
     await acLib();
     var src = await PDFLib.PDFDocument.load(f.base64), doc = await PDFLib.PDFDocument.create();
@@ -5687,10 +5692,10 @@ PAGES.acuerdos = async function (box) {
       var ant = { datos: {}, hojas: 0 }, valores = null, aviso = '';
       if (ed) {
         toast('Leyendo el documento anterior…');
-        try { ant = await acLeerAnterior(ed.id); } catch (e) { aviso = 'No se pudo leer el documento anterior. '; }
+        try { ant = await acLeerAnterior(ed.id); } catch (e) { aviso = 'No se pudo leer el documento anterior (' + (e.message || e) + '). '; }
         valores = Object.assign({}, ant.datos, ed); // lo guardado manda sobre lo leído del PDF
         if (ant.hojas) valores.conservar = 'SI';
-        if (!valores.importe) aviso += 'No se encontraron los datos en el PDF (si era un PDF propio, vuelva a subirlo). ';
+        if (!valores.importe && !aviso) aviso = ant.sinTexto ? 'El PDF anterior es una imagen y no tiene texto que leer: complete los datos. ' : 'El texto del PDF anterior no es el de la plantilla: complete los datos o suba de nuevo su PDF. ';
       }
       var cl = await clientOpts(''), po = await projOpts();
       var fir = await api('acuerdoFirmantes', {}), cls = await api('clientsLite', {});
