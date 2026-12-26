@@ -1731,6 +1731,7 @@ body.pub .cta-in{padding:38px 26px}
 #content.cp{min-height:0}#content .cp-m{max-width:1100px;margin:0;padding:0}#content .cp-m[hidden]{display:none}
 .cp-lotes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;align-items:start}
 .cp-lotes>*{min-width:0}
+.kpi .v .cp-soles{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:0;line-height:1.3;margin-bottom:2px}
 /* ===== Portal del cliente en celulares pequeños: nada se sale de la pantalla ===== */
 .cp-m>*,.cp-card,.cp-card>*,.cp-pane,.cp-list,.cp-row>div{min-width:0}
 .cp{overflow-wrap:anywhere}.cp .badge,.cp .btn,.cp-amt{overflow-wrap:normal}
@@ -5206,12 +5207,15 @@ var PA_TIPOS = [
     'Si algún dato no coincide, toca «💬 Escribir a mi asesor».']],
   ['OTRO', 'Otro (escribir mi mensaje)', '[escribe aquí tu mensaje]', []]
 ];
+/* Saludo según la hora del equipo */
+function saludoHora() { var h = new Date().getHours(); return h >= 5 && h < 12 ? 'Buenos días' : h >= 12 && h < 19 ? 'Buenas tardes' : 'Buenas noches'; }
 function paMensaje(tipo, r, x) {
   var t = PA_TIPOS.filter(function (y) { return y[0] === tipo; })[0] || PA_TIPOS[0];
   var link = x.url + (x.url.indexOf('?') >= 0 ? '&' : '?') + 'portal=1';
   var pasos = ['Abre este enlace: ' + link, 'Escribe tu DNI: ' + x.dni,
     x.pin ? 'Escribe tu clave: ' + x.pin : 'Escribe tu clave de 6 números (la misma que ya tienes).', 'Toca «Ingresar».'].concat(t[3]);
-  return 'Hola ' + String(r.NOMBRE_COMPLETO || '').trim().split(/\s+/)[0] + ', ' + t[2].replace('{EMP}', function () { return x.empresa || 'la inmobiliaria'; }) +
+  var intro = t[2].replace('{EMP}', function () { return x.empresa || 'la inmobiliaria'; });
+  return saludoHora() + ', ' + String(r.NOMBRE_COMPLETO || '').trim().split(/\s+/)[0] + '. ' + intro.charAt(0).toUpperCase() + intro.slice(1) +
     '\n\n*PASO A PASO*\n' + pasos.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n') +
     '\n\n' + (x.pin ? 'Guarda esta clave y no la compartas.' : 'No compartas tu clave. Si la olvidaste, pide una nueva a tu asesor.');
 }
@@ -5262,16 +5266,19 @@ function portalShell(inner) {
 /* Portal del cliente: menú lateral, cabecera, tarjetas y barra inferior, igual que el panel. Solo muestra lo del cliente. */
 var CP_MENU = [['inicio', '📊', 'Inicio', 'Inicio'], ['lotes', '📐', 'Mis lotes y pagos', 'Mis lotes'], ['docs', '📄', 'Mis documentos', 'Documentos']];
 function cpResumen(d) {
+  // Equivalente aproximado en soles (solo montos en dólares y si hay tipo de cambio)
+  function soles(v, mon) { return mon === 'USD' && d.tc ? '<div class="cp-soles">≈ ' + money(Math.round(v * d.tc * 100) / 100, 'PEN') + ' aprox.</div>' : ''; }
   function suma(campo, soloVentas) {
     var t = {};
     d.items.forEach(function (it) { if (!soloVentas || it.tipo === 'VENTA') t[it.moneda] = (t[it.moneda] || 0) + (Number(it[campo]) || 0); });
-    return Object.keys(t).map(function (m) { return money(t[m], m); }).join('<br>') || '—';
+    return Object.keys(t).map(function (m) { return money(t[m], m) + soles(t[m], m); }).join('') || '—';
   }
   var prox = d.items.filter(function (it) { return it.proximo; }).sort(function (a, b) { return String(a.proximo.fecha) < String(b.proximo.fecha) ? -1 : 1; })[0];
   var vencidas = d.items.reduce(function (a, it) { return a + (Number(it.vencidas) || 0); }, 0);
   function k(l, v, s) { return '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + '</div>'; }
   return '<div class="kpis">' + k('Mis lotes', d.items.length) + k('Ya pagaste', suma('pagado')) + k('Te falta pagar', suma('saldo', true)) +
-    k('Próximo pago', prox ? money(prox.proximo.falta, prox.moneda) : '—', vencidas ? '⚠ Cuotas vencidas: ' + vencidas : prox ? 'Vence ' + esc(cpDate(prox.proximo.fecha)) : 'Sin pagos programados') + '</div>' +
+    k('Próximo pago', prox ? money(prox.proximo.falta, prox.moneda) + soles(prox.proximo.falta, prox.moneda) : '—', vencidas ? '⚠ Cuotas vencidas: ' + vencidas : prox ? 'Vence ' + esc(cpDate(prox.proximo.fecha)) : 'Sin pagos programados') + '</div>' +
+    (d.tc && d.items.some(function (it) { return it.moneda === 'USD'; }) ? '<p class="small muted" style="margin:0">Soles aproximados con tipo de cambio S/ ' + Number(d.tc).toFixed(3) + ' por US$ 1.</p>' : '') +
     '<button class="btn btn-primary" data-act="cpnav" data-r="lotes">📐 Ver mis lotes y pagos</button>';
 }
 function cpGo(sec) {
@@ -5337,7 +5344,7 @@ function cpPlan(pl) {
 }
 async function portalLoad(quiet) {
   var d = await api('portalData', {}, quiet); S.portal = { nombre: d.cliente.nombre, d: d };
-  var first = esc(String(d.cliente.nombre || '').split(' ')[0]), h = '<div class="cp-hi"><h2>Hola, ' + first + ' 👋</h2><p class="muted">' + (d.items.length ? 'Tienes <b>' + d.items.length + (d.items.length === 1 ? ' lote' : ' lotes') + '</b> con nosotros.' : 'Aún no tienes lotes registrados.') + '</p></div>';
+  var first = esc(String(d.cliente.nombre || '').split(' ')[0]), h = '<div class="cp-hi"><h2>' + saludoHora() + ', ' + first + ' 👋</h2><p class="muted">' + (d.items.length ? 'Tienes <b>' + d.items.length + (d.items.length === 1 ? ' lote' : ' lotes') + '</b> con nosotros.' : 'Aún no tienes lotes registrados.') + '</p></div>';
   var saludo = h; h = '';
   function enSoles(v, mon) { return mon === 'USD' && d.tc ? '<small>≈ ' + money(Math.round(v * d.tc * 100) / 100, 'PEN') + '</small>' : ''; }
   d.items.forEach(function (it, i) {
@@ -5345,7 +5352,7 @@ async function portalLoad(quiet) {
     h += '<section class="card cp-card"><div class="cp-top"><div><small class="muted">' + esc(l.proyecto) + '</small><h3>Lote ' + esc(l.codigo) + (l.manzana ? ' · Mz ' + esc(l.manzana) : '') + '</h3><span class="muted small">' + (l.area ? fmtN(l.area, 2) + ' m² · ' : '') + esc(l.ubicacion) + '</span></div>' + badge(it.estado) + '</div>';
     if (it.tipo === 'SEPARACION') h += '<div class="cp-next sep"><small>Lote separado</small><b>Hasta el ' + esc(cpDate(it.vigencia)) + '</b><span>Separación pagada: ' + money(it.pagado, it.moneda) + ' · Precio del lote: ' + money(it.total, it.moneda) + '</span></div>';
     else if (paid) h += '<div class="cp-next ok"><b>✔ Tu lote está pagado al 100 %</b><span>¡Gracias por tu confianza!</span></div>';
-    else if (it.proximo) h += '<div class="cp-next' + (it.vencidas ? ' late' : '') + '"><small>' + (it.vencidas ? '⚠ Tienes ' + it.vencidas + (it.vencidas === 1 ? ' cuota vencida' : ' cuotas vencidas') : 'Tu próximo pago') + '</small><b>' + money(it.proximo.falta, it.moneda) + '</b><span>' + esc(it.proximo.concepto) + ' · vence el <b>' + esc(cpDate(it.proximo.fecha)) + '</b></span>' + (it.enRevision ? '<span class="cp-rev">⏳ Tienes ' + money(it.enRevision, it.moneda) + ' en revisión: se aplicará a tus cuotas cuando lo confirmemos con el banco.</span>' : '') + '</div>';
+    else if (it.proximo) h += '<div class="cp-next' + (it.vencidas ? ' late' : '') + '"><small>' + (it.vencidas ? '⚠ Tienes ' + it.vencidas + (it.vencidas === 1 ? ' cuota vencida' : ' cuotas vencidas') : 'Tu próximo pago') + '</small><b>' + money(it.proximo.falta, it.moneda) + '</b>' + enSoles(it.proximo.falta, it.moneda) + '<span>' + esc(it.proximo.concepto) + ' · vence el <b>' + esc(cpDate(it.proximo.fecha)) + '</b></span>' + (it.enRevision ? '<span class="cp-rev">⏳ Tienes ' + money(it.enRevision, it.moneda) + ' en revisión: se aplicará a tus cuotas cuando lo confirmemos con el banco.</span>' : '') + '</div>';
     if (it.tipo === 'VENTA') h += '<div class="cp-nums"><div><small>Precio total</small><b>' + money(it.total, it.moneda) + enSoles(it.total, it.moneda) + '</b></div><div><small>Ya pagaste</small><b class="okc">' + money(it.pagado, it.moneda) + enSoles(it.pagado, it.moneda) + '</b></div><div><small>Te falta pagar</small><b class="' + (paid ? 'okc' : 'wc') + '">' + money(it.saldo, it.moneda) + enSoles(it.saldo, it.moneda) + '</b></div></div>' + (it.moneda === 'USD' && d.tc ? '<p class="small muted center">Tipo de cambio: S/ ' + d.tc.toFixed(3) + ' por US$ 1. Los montos en soles son referenciales.</p>' : '') + '<div class="cp-bar"><i style="width:' + pct + '%"></i></div><div class="cp-meta"><span><b>' + pct + ' %</b> pagado</span><span>' + (it.modalidad === 'CUOTAS' ? it.cuotas + ' cuotas' : 'Al contado') + ' · ' + esc(it.codigo) + '</span></div>';
     var tabs = (it.cronograma ? '<button class="tab on" data-cpt="c' + i + '">📅 Cronograma</button>' : '') + '<button class="tab' + (it.cronograma ? '' : ' on') + '" data-cpt="p' + i + '">🧾 Mis pagos (' + it.pagos.length + ')</button>';
     h += '<div class="tabs cp-tabs">' + tabs + '</div>';
