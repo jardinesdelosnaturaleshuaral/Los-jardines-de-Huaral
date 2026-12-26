@@ -1026,7 +1026,7 @@ function apiSaleTicket(user, p) {
   pays = pays.map(function (x) { if (x.monedaOrig) { x.monto = x.montoOrig; x.moneda = x.monedaOrig; x.montoOrig = x.monedaOrig = x.tc = ''; } return x; });
   audit(user, 'TICKET_VENTA', 'VENTA', v.ID_VENTA, v.CODIGO_VENTA);
   return {
-    empresa: { nombre: cfg('RAZON_SOCIAL', '') || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: cfg('NOMBRE_EMPRESA', ''), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', ''), correo: cfg('CORREO_EMPRESA', '') },
+    empresa: { nombre: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', ''), correo: cfg('CORREO_EMPRESA', '') },
     venta: { codigo: v.CODIGO_VENTA, fecha: String(v.FECHA_VENTA || '').substr(0, 10), modalidad: v.MODALIDAD || 'CONTADO', cuotas: num(v.NUMERO_CUOTAS), inicial: num(v.MONTO_INICIAL), total: total, moneda: v.MONEDA, pagado: pagado, saldo: saldo, estado: saldo <= 0.005 ? 'PAGADA' : 'ACTIVA', vendedor: sm[v.ID_VENDEDOR] || '' },
     cliente: { nombre: c.NOMBRE_COMPLETO || '', dni: c.DNI || '', telefono: c.TELEFONO || '', correo: c.CORREO || '' },
     lote: { codigo: l.CODIGO_LOTE || '', manzana: l.MANZANA || '', area: num(l.AREA_M2), proyecto: pr.NOMBRE || '', ubicacion: [pr.DIRECCION, pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', ') },
@@ -1623,7 +1623,7 @@ function buildReport(p) {
   acts.sort(function (a, b) { return a.FECHA_HORA < b.FECHA_HORA ? -1 : 1; });
   var notas = acts.filter(function (a) { return ACT_ADMIN.indexOf(a.TIPO_ACTIVIDAD) >= 0; }).map(function (a) { return { fecha: a.FECHA_HORA, vendedor: sm[a.ID_VENDEDOR] || '', tipo: a.TIPO_ACTIVIDAD, texto: a.DESCRIPCION }; });
   return {
-    empresa: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), generado: nowStr(), rango: { from: R.from, to: R.to }, filtros: { idVendedor: p.idVendedor || '', idProyecto: idProy, proyecto: idProy && pm[idProy] ? pm[idProy].NOMBRE : '', tipo: tipo },
+    empresa: (idProy && pm[idProy] ? pm[idProy].NOMBRE : '') || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), generado: nowStr(), rango: { from: R.from, to: R.to }, filtros: { idVendedor: p.idVendedor || '', idProyecto: idProy, proyecto: idProy && pm[idProy] ? pm[idProy].NOMBRE : '', tipo: tipo },
     etiquetas: METRICS.map(function (m) { return { k: m[0], t: m[1], tipo: m[2] }; }), vendedores: vend, consolidado: cons,
     actividadesTotal: acts.length,
     actividades: acts.slice(-500).map(function (a) { return { fecha: a.FECHA_HORA, vendedor: sm[a.ID_VENDEDOR] || '', tipo: a.TIPO_ACTIVIDAD, descripcion: a.DESCRIPCION, resultado: a.RESULTADO, origen: a.ORIGEN_REGISTRO, proyecto: pm[a.ID_PROYECTO] ? pm[a.ID_PROYECTO].NOMBRE : '' }; }),
@@ -2226,7 +2226,7 @@ function apiPlanReport(user, p) {
     }
     return o;
   });
-  return { proyecto: pr.NOMBRE, ubicacion: [pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', '), empresa: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), generado: nowStr(), por: user.NOMBRE_COMPLETO,
+  return { proyecto: pr.NOMBRE, ubicacion: [pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', '), empresa: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), generado: nowStr(), por: user.NOMBRE_COMPLETO,
     plano: { w: num(pl.ANCHO), h: num(pl.ALTO), img: 'data:' + mime + ';base64,' + b64 }, lotes: lots };
 }
 function apiPlanImageUpload(user, p) {
@@ -2530,7 +2530,7 @@ function sendClientMail(to, key, tipoOp, opId, subject, html) {
 }
 // tipo: 'SOLICITUD' (al reservar: «Por confirmar») o 'CONFIRMADA' (cuando el administrador la confirma)
 function sendClientVisitMail(tipo, ev, pr, c) {
-  var conf = tipo === 'CONFIRMADA', e = companyInfo(), emp = cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), cod = String(ev.ID_EVENTO || '');
+  var conf = tipo === 'CONFIRMADA', e = companyInfo(), emp = (typeof pr !== 'undefined' && pr && pr.NOMBRE) || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), cod = String(ev.ID_EVENTO || '');
   var lug = pr ? [pr.DIRECCION, pr.DISTRITO, pr.PROVINCIA, pr.DEPARTAMENTO].filter(Boolean).join(', ') : '';
   var map = pr && pr.LATITUD !== '' && pr.LONGITUD !== '' && pr.LATITUD != null ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(pr.LATITUD + ',' + pr.LONGITUD) : '';
   var row = function (k, v) { return '<tr><td style="padding:8px 10px;color:#64748b;font-size:13px;width:38%;border-bottom:1px solid #eef1f5">' + k + '</td><td style="padding:8px 10px;font-size:14px;font-weight:bold;color:#1f2347;border-bottom:1px solid #eef1f5">' + v + '</td></tr>'; };
@@ -2753,7 +2753,7 @@ function apiPublicDoc(_u, p) {
         '<p>Un visitante de la página pública abrió un documento del terreno.</p><p>Documento: <b>' + esc(m.NOMBRE) + '</b><br>Inmueble: ' + esc(ref) + '<br>Nombre: <b>' + esc(nombre) + '</b><br>Celular: <b>' + esc(tel) + '</b></p><p><a href="https://wa.me/' + esc(dig.replace(/^(9\d{8})$/, '51$1')) + '">Escribirle por WhatsApp</a> · Es un interesado real: contáctelo pronto.</p>');
     } catch (e) {}
   }
-  return { nombre: m.NOMBRE, mime: blob.getContentType() || m.MIME || 'application/pdf', base64: Utilities.base64Encode(bytes), empresa: cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), fecha: nowStr() };
+  return { nombre: m.NOMBRE, mime: blob.getContentType() || m.MIME || 'application/pdf', base64: Utilities.base64Encode(bytes), empresa: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), fecha: nowStr() };
 }
 // Panel del administrador: quién vio cada documento y cuántas veces.
 function apiDocViews(user, p) {
@@ -2953,7 +2953,7 @@ function receiptData(g, por) {
   var r = { pago: { id: g.ID_PAGO, fecha: String(g.FECHA_OPERACION || '').substr(0, 10), banco: g.BANCO, operacion: g.NUMERO_OPERACION, tipo: g.TIPO_PAGO, monto: num(gr.MONTO), moneda: gr.MONEDA,
       montoOrig: '', monedaOrig: '', tc: '', compartido: !!g.ID_GRUPO_PAGO, aprobado: String(g.FECHA_VALIDACION || '').substr(0, 10) },
     cliente: { nombre: cli.NOMBRE_COMPLETO || '', dni: cli.DNI || '' }, lote: { codigo: lot.CODIGO_LOTE || '', manzana: lot.MANZANA || '', area: num(lot.AREA_M2), proyecto: pr.NOMBRE || '' },
-    empresa: { nombre: cfg('RAZON_SOCIAL', '') || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: cfg('NOMBRE_EMPRESA', ''), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', '') },
+    empresa: { nombre: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), comercial: pr.NOMBRE || cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), ruc: cfg('RUC_EMPRESA', ''), direccion: cfg('DIRECCION_EMPRESA', ''), telefono: cfg('TELEFONO_EMPRESA', '') },
     emitido: nowStr(), por: por, vendedor: sellerName(g.ID_VENDEDOR) };
   if (venta) {
     var all = readAll('PAGOS').filter(function (x) { return x.ESTADO_VALIDACION === 'APROBADO' && (x.ID_VENTA === venta.ID_VENTA || (!x.ID_VENTA && venta.ID_SEPARACION && x.ID_SEPARACION === venta.ID_SEPARACION)); }).sort(function (a, b) { return key(a) < key(b) ? -1 : 1; });
