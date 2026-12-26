@@ -3206,13 +3206,28 @@ function acOut(a, nombre) { return { id: a.ID_ACUERDO, titulo: a.TITULO, cliente
 function acArchivo(a, final) {
   var id = final ? a.ID_CONSTANCIA : a.ID_ARCHIVO_DRIVE; if (!id) throw new Error('Documento no disponible');
   var f = DriveApp.getFileById(id), out = { nombre: f.getName(), base64: Utilities.base64Encode(f.getBlob().getBytes()) };
-  if (final && !a.TEXTO) { out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes()); out.membrete = acMembrete(a.ID_PROYECTO); }
+  if (final && !a.TEXTO) { out.original = Utilities.base64Encode(DriveApp.getFileById(a.ID_ARCHIVO_DRIVE).getBlob().getBytes()); out.membrete = acMembrete(a.ID_PROYECTO);
+    var c = findOne('CLIENTES', 'ID_CLIENTE', a.ID_CLIENTE); if (c) out.firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: String(a.ACEPTADO_FECHA) }; }
   if (!final && a.ID_ANEXOS_PDF) out.anexos = Utilities.base64Encode(DriveApp.getFileById(a.ID_ANEXOS_PDF).getBlob().getBytes());
   return out;
+}
+// Constancia de aceptación con bloque de firma electrónica y consentimiento.
+function acConstancia(a, c, fecha) {
+  var fila = function (k, v) { return '<tr><td width="30%" style="border:1px solid #cfd8d2;background:#eef4ef;padding:7px;font-size:9.5pt"><b>' + k + '</b></td><td style="border:1px solid #cfd8d2;padding:7px;font-size:9.5pt">' + acEsc(v) + '</td></tr>'; };
+  var h = '<html><body style="font-family:Arial;font-size:10.5pt;line-height:1.5;margin:30px">' +
+    '<h2 style="text-align:center;color:#1f5130;margin-bottom:2px">CONSTANCIA DE ACEPTACIÓN ELECTRÓNICA</h2><p style="text-align:center;color:#555;margin-top:0">' + acEsc(a.TITULO) + '</p>' +
+    '<table width="100%" style="width:100%;border-collapse:collapse">' + fila('Firmante', c.NOMBRE_COMPLETO) + fila('DNI', c.DNI) + fila('Fecha y hora', fecha + ' (' + tzName() + ')') +
+    fila('Medio', 'Portal del cliente: ingreso con DNI y confirmación con clave personal') + fila('Código del acuerdo', a.ID_ACUERDO) + fila('Huella SHA-256 del documento', a.HASH) + '</table>' +
+    '<h3 style="color:#1f5130">CONSENTIMIENTO</h3><p style="text-align:justify">Declaro que leí íntegramente el documento identificado en esta constancia y sus anexos, que comprendo su contenido y que doy mi consentimiento de forma libre, expresa e informada, aceptando las obligaciones y efectos que en él se señalan.</p>' +
+    '<table width="100%" style="width:100%;border-collapse:collapse;margin-top:30px"><tr><td style="border:2px solid #1f5130;padding:14px;text-align:center">' +
+    '<p style="margin:0;text-align:center;color:#1f5130;font-size:9pt"><b>✔ FIRMADO ELECTRÓNICAMENTE POR</b></p><p style="margin:6px 0 0;text-align:center;font-size:14pt"><b>' + acEsc(c.NOMBRE_COMPLETO) + '</b></p>' +
+    '<p style="margin:0;text-align:center">DNI ' + acEsc(c.DNI) + '</p><p style="margin:6px 0 0;text-align:center;font-size:9pt;color:#555">' + acEsc(fecha) + ' · Doy mi consentimiento</p></td></tr></table></body></html>';
+  return Utilities.newBlob(h, 'text/html', 'c.html').getAs('application/pdf');
 }
 // Arma el documento sin guardar nada: lo usan la vista previa y la publicación.
 function acBorrador(p) {
   var c = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.idCliente, 'Cliente', 40)); if (!c) throw new Error('Cliente no encontrado');
+  if (normDni(c.DNI).length < 8) throw new Error('El DNI registrado de ' + c.NOMBRE_COMPLETO + ' (' + c.DNI + ') está incompleto. Corríjalo en Clientes antes de crear el acuerdo.');
   var pr = findOne('PROYECTOS', 'ID_PROYECTO', reqStr(p.idProyecto, 'Proyecto', 40)); if (!pr) throw new Error('Proyecto no encontrado');
   var horas = Math.floor(num(p.dias)) * 24 + Math.floor(num(p.horas)); if (!(horas > 0 && horas <= 8760)) throw new Error('Indique el plazo en días u horas');
   var d = { c: c, horas: horas, idProyecto: pr.ID_PROYECTO, texto: '', anexos: '', titulo: str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL' };
@@ -3254,7 +3269,17 @@ function apiAcuerdoSave(user, p) {
   audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
   return rec.ID_ACUERDO;
 }
-function apiAcuerdosList() { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO); }).reverse(); }
+// Se oculta del sistema y del portal; la fila y los PDF quedan guardados como respaldo.
+function apiAcuerdoEliminar(user, p) {
+  var id = str(p.id, 40);
+  withLock(function () {
+    var a = findOne(AC, 'ID_ACUERDO', id); if (!a) throw new Error('No encontrado');
+    updateObj(AC, 'ID_ACUERDO', id, { ESTADO: 'ELIMINADO' });
+    audit(user, 'ACUERDO_ELIMINAR', 'ACUERDO', id, 'Estado anterior: ' + a.ESTADO);
+  });
+  return true;
+}
+function apiAcuerdosList() { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO); }).reverse(); }
 function apiAcuerdoFile(user, p) { var a = findOne(AC, 'ID_ACUERDO', str(p.id, 40)); if (!a) throw new Error('No encontrado'); return acArchivo(a, p.final); }
 function apiAcuerdoAnular(user, p) {
   withLock(function () {
@@ -3264,24 +3289,26 @@ function apiAcuerdoAnular(user, p) {
   audit(user, 'ACUERDO_ANULAR', 'ACUERDO', str(p.id, 40), '');
   return true;
 }
-function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO') throw new Error('Documento no disponible'); return a; }
-function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO'; }).map(function (a) { return acOut(a); }).reverse(); }
+function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO' || a.ESTADO === 'ELIMINADO') throw new Error('Documento no disponible'); return a; }
+function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO' && a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a); }).reverse(); }
 function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
 function apiPortalAcuerdoAceptar(_u, p, token) {
   var S0 = portalSession(token), pin = String(p.clave || '').replace(/\D/g, '');
   var cache = CacheService.getScriptCache(), fk = 'ACF_' + sha256Hex(S0.dni).substr(0, 24), fails = Number(cache.get(fk) || 0);
   if (p.acepta !== true) throw new Error('Debe marcar la casilla de conformidad');
   if (fails >= 5) throw new Error('Demasiados intentos. Espere 15 minutos.');
+  var firma = null;
   withLock(function () {
     var a = acPropio(S0, p.id), c = S0.fichas.filter(function (x) { return x.ID_CLIENTE === a.ID_CLIENTE; })[0];
     if (acEstado(a) !== 'PENDIENTE') throw new Error('Este documento ya fue aceptado o su plazo venció');
     if (!safeEq(hashPwd(pin, c.PORTAL_SALT), c.PORTAL_PIN_HASH)) { cache.put(fk, String(fails + 1), 900); throw new Error('Clave incorrecta'); }
     var fecha = nowStr();
     var cons = 'Yo, ' + c.NOMBRE_COMPLETO + ', DNI ' + c.DNI + ', declaro que leí el documento «' + a.TITULO + '» y lo ACEPTO de forma libre y expresa.\n\nFecha y hora: ' + fecha + ' (' + tzName() + ')\nMedio: portal del cliente, con sesión por DNI y confirmación de clave personal\nCódigo del acuerdo: ' + a.ID_ACUERDO + '\nHuella SHA-256 del documento leído: ' + a.HASH + (a.HASH_ANEXOS ? '\nHuella SHA-256 de los anexos: ' + a.HASH_ANEXOS : '');
-    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acPdf('Constancia de aceptación', a.TITULO, cons, acAnexos(a));
+    var blob = a.TEXTO ? acPdf(a.TITULO, a.TEXTO, cons, acAnexos(a, acCabecera(a.ID_PROYECTO)), acCabecera(a.ID_PROYECTO)) : acConstancia(a, c, fecha);
     var file = docFolder('CLIENTE', a.ID_CLIENTE).createFile(blob.setName(a.ID_ACUERDO + '_aceptado.pdf'));
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
     audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
+    firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: fecha };
   });
-  return true;
+  return firma;
 }
