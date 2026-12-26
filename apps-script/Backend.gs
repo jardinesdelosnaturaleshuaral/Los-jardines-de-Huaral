@@ -417,12 +417,24 @@ function apiUserResetPassword(user, p) {
 }
 
 // ================================================================= proyectos
+// Alcance del vendedor: ve los lotes asignados a él y, si el proyecto es suyo, los lotes sin vendedor asignado. El administrador ve todo.
+function lotVisible(user, l, pm) {
+  if (user.ROL === 'ADMIN') return true;
+  if (l.ID_VENDEDOR_ASIGNADO) return l.ID_VENDEDOR_ASIGNADO === user.ID_USUARIO;
+  var pr = pm[l.ID_PROYECTO]; return !!pr && pr.ID_VENDEDOR_ASIGNADO === user.ID_USUARIO;
+}
+function myLots(user, lots) { if (user.ROL === 'ADMIN') return lots; var pm = mapBy('PROYECTOS', 'ID_PROYECTO'); return lots.filter(function (l) { return lotVisible(user, l, pm); }); }
+function myProjects(user, projects) {
+  if (user.ROL === 'ADMIN') return projects;
+  var con = {}; readAll('LOTES').forEach(function (l) { if (l.ID_VENDEDOR_ASIGNADO === user.ID_USUARIO) con[l.ID_PROYECTO] = 1; });
+  return projects.filter(function (x) { return x.ID_VENDEDOR_ASIGNADO === user.ID_USUARIO || con[x.ID_PROYECTO]; });
+}
 function apiProjectsList(user, p) {
-  var rows = readAll('PROYECTOS');
+  var rows = myProjects(user, readAll('PROYECTOS'));
   if (user.ROL !== 'ADMIN') rows = rows.filter(function (x) { return x.ESTADO === 'ACTIVO'; });
   else if (p.estado) rows = rows.filter(function (x) { return x.ESTADO === p.estado; });
   rows = searchRows(rows, p.q, ['NOMBRE', 'DISTRITO', 'PROVINCIA', 'DEPARTAMENTO', 'DIRECCION']);
-  var sm = sellersMap(), lots = readAll('LOTES'), cnt = {};
+  var sm = sellersMap(), lots = myLots(user, readAll('LOTES')), cnt = {};
   lots.forEach(function (l) { var c = cnt[l.ID_PROYECTO] = cnt[l.ID_PROYECTO] || { DISPONIBLE: 0, SEPARADO: 0, VENDIDO: 0, BLOQUEADO: 0, total: 0 }; c[l.ESTADO]++; c.total++; });
   var r = pageOf(sortDesc(rows.slice(), 'FECHA_REGISTRO'), p);
   r.rows = r.rows.map(function (x) { var o = stripRow(x); o.VENDEDOR_NOMBRE = sm[x.ID_VENDEDOR_ASIGNADO] || ''; o.LOTES = cnt[x.ID_PROYECTO] || { DISPONIBLE: 0, SEPARADO: 0, VENDIDO: 0, BLOQUEADO: 0, total: 0 }; return o; });
@@ -452,12 +464,12 @@ function apiProjectToggle(user, p) {
   });
 }
 function apiProjectsLite(user) {
-  return readAll('PROYECTOS').filter(function (x) { return user.ROL === 'ADMIN' || x.ESTADO === 'ACTIVO'; }).map(function (x) { return { id: x.ID_PROYECTO, nombre: x.NOMBRE, estado: x.ESTADO }; });
+  return myProjects(user, readAll('PROYECTOS')).filter(function (x) { return user.ROL === 'ADMIN' || x.ESTADO === 'ACTIVO'; }).map(function (x) { return { id: x.ID_PROYECTO, nombre: x.NOMBRE, estado: x.ESTADO }; });
 }
 
 // ================================================================= lotes
 function apiLotsList(user, p) {
-  var pm = mapBy('PROYECTOS', 'ID_PROYECTO'), rows = readAll('LOTES');
+  var pm = mapBy('PROYECTOS', 'ID_PROYECTO'), rows = myLots(user, readAll('LOTES'));
   if (user.ROL !== 'ADMIN') rows = rows.filter(function (l) { return pm[l.ID_PROYECTO] && pm[l.ID_PROYECTO].ESTADO === 'ACTIVO'; });
   if (p.idProyecto) rows = rows.filter(function (l) { return l.ID_PROYECTO === p.idProyecto; });
   if (p.estado) rows = rows.filter(function (l) { return l.ESTADO === p.estado; });
@@ -897,6 +909,7 @@ function apiSepCreate(user, p) {
     var sellerId = user.ROL === 'ADMIN' ? reqStr(p.ID_VENDEDOR, 'Vendedor') : user.ID_USUARIO;
     var lot = findOne('LOTES', 'ID_LOTE', reqStr(p.ID_LOTE, 'Lote')); if (!lot) throw new Error('Lote no encontrado');
     var proj = findOne('PROYECTOS', 'ID_PROYECTO', lot.ID_PROYECTO); if (!proj || proj.ESTADO !== 'ACTIVO') throw new Error('Proyecto no disponible');
+    if (!myLots(user, [lot]).length) throw new Error('Este lote no está asignado a usted');
     var cli = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.ID_CLIENTE, 'Cliente')); if (!cli || cli.ID_VENDEDOR !== sellerId) throw new Error('Cliente no válido');
     if (lot.ESTADO !== 'DISPONIBLE') throw new Error('El lote ya no está disponible (estado: ' + lot.ESTADO + ')');
     var act = readAll('SEPARACIONES').some(function (s) { return s.ID_LOTE === lot.ID_LOTE && (s.ESTADO === 'PENDIENTE' || s.ESTADO === 'CONFIRMADA'); });
@@ -974,6 +987,7 @@ function apiSaleCreate(user, p) {
     var seller = activeSellerOrAny(sellerId);
     var lot = findOne('LOTES', 'ID_LOTE', reqStr(p.ID_LOTE, 'Lote')); if (!lot) throw new Error('Lote no encontrado');
     var proj = findOne('PROYECTOS', 'ID_PROYECTO', lot.ID_PROYECTO); if (!proj || proj.ESTADO !== 'ACTIVO') throw new Error('Proyecto no disponible');
+    if (!myLots(user, [lot]).length) throw new Error('Este lote no está asignado a usted');
     var cli = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.ID_CLIENTE, 'Cliente')); if (!cli || cli.ID_VENDEDOR !== sellerId) throw new Error('Cliente no válido');
     var modalidad = oneOf(p.MODALIDAD || 'CONTADO', ['CONTADO', 'CUOTAS'], 'Modalidad');
     var cuotas = 0, inicial = 0, fin = modalidad === 'CUOTAS' ? lotFin(lot) : null, precioVenta = fin ? fin.precio : num(lot.PRECIO);
@@ -1529,7 +1543,7 @@ function apiExchangeRefresh(user) { var info = updateExchangeRate(true); audit(u
 function apiDashboard(user, p) {
   try { var lc = CacheService.getScriptCache(); if (!lc.get('LOTSYNC')) { lc.put('LOTSYNC', '1', 3600); sincronizarEstadoLotes(); } } catch (e) {}
   var today = todayStr(), mes = today.substr(0, 7), isA = user.ROL === 'ADMIN';
-  var lots = readAll('LOTES'), pays = own(user, readAll('PAGOS')), sales = own(user, readAll('VENTAS')).filter(function (v) { return v.ESTADO_VENTA !== 'ANULADA'; });
+  var lots = myLots(user, readAll('LOTES')), pays = own(user, readAll('PAGOS')), sales = own(user, readAll('VENTAS')).filter(function (v) { return v.ESTADO_VENTA !== 'ANULADA'; });
   var coms = own(user, readAll('COMISIONES')).filter(function (c) { return c.ESTADO !== 'ANULADA'; });
   var approved = pays.filter(function (g) { return g.ESTADO_VALIDACION === 'APROBADO'; });
   var pend = pays.filter(function (g) { return g.ESTADO_VALIDACION === EST_PEND || g.ESTADO_VALIDACION === EST_DUP || g.ESTADO_VALIDACION === 'OBSERVADO'; });
@@ -1561,7 +1575,7 @@ function apiDashboard(user, p) {
   out.fin = dashFinance(user, sales, pays); // resumen exacto: capital vendido, cobrado y por cobrar (contado / cuotas)
   if (isA) {
     var users = readAll('USUARIOS'), sm = sellersMap();
-    out.totalProyectos = readAll('PROYECTOS').length; out.proyectosActivos = readAll('PROYECTOS').filter(function (x) { return x.ESTADO === 'ACTIVO'; }).length;
+    out.totalProyectos = myProjects(user, readAll('PROYECTOS')).length; out.proyectosActivos = myProjects(user, readAll('PROYECTOS')).filter(function (x) { return x.ESTADO === 'ACTIVO'; }).length;
     out.vendedoresActivos = users.filter(function (u) { return u.ROL === 'VENDEDOR' && u.ESTADO === 'ACTIVO'; }).length;
     out.clientes = readAll('CLIENTES').length;
     var rank = {}; sales.filter(function (v) { return ym(v.FECHA_VENTA) === mes; }).forEach(function (v) { var r = rank[v.ID_VENDEDOR] = rank[v.ID_VENDEDOR] || { n: 0, PEN: 0, USD: 0 }; r.n++; r[v.MONEDA] += num(v.PRECIO_TOTAL); });
@@ -2184,17 +2198,18 @@ function lotOrder(pm) {
 function natKey(s) { return String(s || '').toUpperCase().replace(/\d+/g, function (n) { return ('0000000000' + n).slice(-10); }); }
 function planProject(user, idp) {
   var pr = findOne('PROYECTOS', 'ID_PROYECTO', idp);
-  if (!pr || (user.ROL !== 'ADMIN' && pr.ESTADO !== 'ACTIVO')) throw new Error('Proyecto no encontrado');
+  if (!pr || (user.ROL !== 'ADMIN' && (pr.ESTADO !== 'ACTIVO' || !myProjects(user, [pr]).length))) throw new Error('Proyecto no encontrado');
   return pr;
 }
 function apiPlansList(user) {
   var pm = mapBy('PROYECTOS', 'ID_PROYECTO');
-  return readAll(PLAN_SHEET).filter(function (pl) { var pr = pm[pl.ID_PROYECTO]; return pr && (user.ROL === 'ADMIN' || (pr.ESTADO === 'ACTIVO' && planReady(pl))); })
+  var mine = {}; myProjects(user, readAll('PROYECTOS')).forEach(function (x) { mine[x.ID_PROYECTO] = 1; });
+  return readAll(PLAN_SHEET).filter(function (pl) { var pr = pm[pl.ID_PROYECTO]; return pr && mine[pl.ID_PROYECTO] && (user.ROL === 'ADMIN' || (pr.ESTADO === 'ACTIVO' && planReady(pl))); })
     .map(function (pl) { return { idProyecto: pl.ID_PROYECTO, listo: planReady(pl), publico: pl.ES_PUBLICO !== 'NO' }; });
 }
 function apiPlanGet(user, p) {
   var idp = reqStr(p.idProyecto, 'Proyecto', 40), pr = planProject(user, idp), pl = planRow(idp), polys = planPolys(pl), sm = sellersMap();
-  var lots = readAll('LOTES').filter(function (l) { return l.ID_PROYECTO === idp; }).sort(function (a, b) { return natKey(a.CODIGO_LOTE) < natKey(b.CODIGO_LOTE) ? -1 : 1; }), vsale = ventaActivaPorLote();
+  var lots = myLots(user, readAll('LOTES')).filter(function (l) { return l.ID_PROYECTO === idp; }).sort(function (a, b) { return natKey(a.CODIGO_LOTE) < natKey(b.CODIGO_LOTE) ? -1 : 1; }), vsale = ventaActivaPorLote();
   return {
     idProyecto: idp, proyecto: pr.NOMBRE, plano: planHead(pl),
     lotes: lots.map(function (l) { return { VENTA_ACTIVA: vsale[l.ID_LOTE] ? 'SI' : '', SALDO_VENTA: vsale[l.ID_LOTE] ? num(vsale[l.ID_LOTE].SALDO_PENDIENTE) : '', ID_LOTE: l.ID_LOTE, CODIGO_LOTE: l.CODIGO_LOTE, PROYECTO_NOMBRE: pr.NOMBRE, MANZANA: l.MANZANA, NUMERO: l.NUMERO, AREA_M2: num(l.AREA_M2), PRECIO: num(l.PRECIO), MONEDA: l.MONEDA, ESTADO: l.ESTADO, VENDEDOR_NOMBRE: sm[l.ID_VENDEDOR_ASIGNADO] || '', poly: polys[l.ID_LOTE] || null }; })
@@ -2213,7 +2228,7 @@ function apiPlanReport(user, p) {
   var sales = {}, seps = {};
   readAll('VENTAS').forEach(function (v) { if (v.ID_PROYECTO === idp && v.ESTADO_VENTA !== 'ANULADA') sales[v.ID_LOTE] = v; });
   readAll('SEPARACIONES').forEach(function (s) { if (s.ID_PROYECTO === idp && (s.ESTADO === 'CONFIRMADA' || s.ESTADO === 'PENDIENTE')) seps[s.ID_LOTE] = s; }); // estados reales de una separación vigente (antes buscaba «ACTIVA», que no existe, y el PDF salía sin cliente)
-  var lots = readAll('LOTES').filter(function (l) { return l.ID_PROYECTO === idp; }).sort(lotOrder()).map(function (l) {
+  var lots = myLots(user, readAll('LOTES')).filter(function (l) { return l.ID_PROYECTO === idp; }).sort(lotOrder()).map(function (l) {
     var o = { codigo: l.CODIGO_LOTE, estado: l.ESTADO, area: num(l.AREA_M2), precio: num(l.PRECIO), moneda: l.MONEDA, poly: polys[l.ID_LOTE] || null, vendedor: sm[l.ID_VENDEDOR_ASIGNADO] || '' };
     var v = sales[l.ID_LOTE], s = !v && seps[l.ID_LOTE], op = v || s;
     if (op) {
