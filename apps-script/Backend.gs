@@ -3278,6 +3278,8 @@ function acBorrador(p) {
     return { id: u.ID_USUARIO, nombre: str(nombre, 120) || u.NOMBRE_COMPLETO, dni: str(dni, 15), fecha: '' };
   };
   var firmas = { PROPIETARIA: firmante(p.idFirmaProp, 'propietaria(o)', reqStr(p.propietaria, 'Propietaria(o)', 120), p.dniPropietaria), VENDEDOR: firmante(p.idFirmaVend, 'vendedor', '', p.dniVendedor), horas: horas };
+  firmas.DATOS = {};
+  ['importe', 'retencion', 'fechaEntrega', 'operacion', 'fechaLimite', 'cuenta', 'texto'].forEach(function (k) { if (p[k]) firmas.DATOS[k] = str(p[k], k === 'texto' ? 20000 : 200); });
   if (firmas.PROPIETARIA.id === firmas.VENDEDOR.id) throw new Error('La propietaria y el vendedor deben ser usuarios distintos');
   var d = { firmas: firmas, c: c, horas: horas, idProyecto: pr.ID_PROYECTO, texto: '', anexos: '', titulo: str(p.titulo, 150) || 'ACUERDO DE DEVOLUCIÓN DE DINERO Y TRANSACCIÓN EXTRAJUDICIAL' };
   d.imgs = (p.anexos || []).slice(0, 8).map(function (x) {
@@ -3304,6 +3306,9 @@ function apiAcuerdoPreview(user, p) {
   return out;
 }
 function apiAcuerdoSave(user, p) {
+  var anterior = str(p.reemplaza, 40);
+  function editable() { var x = findOne(AC, 'ID_ACUERDO', anterior); if (!x || x.ESTADO !== 'PENDIENTE') throw new Error('Este acuerdo ya no se puede editar (el cliente ya lo aceptó o fue eliminado)'); }
+  if (anterior) editable();
   var d = acBorrador(p), c = d.c, folder = docFolder('CLIENTE', c.ID_CLIENTE);
   if (headers(AC).indexOf('FIRMAS') < 0) initSheets();
   var rec = { ID_ACUERDO: uid('ACU'), ID_CLIENTE: c.ID_CLIENTE, ID_PROYECTO: d.idProyecto, TITULO: d.titulo, TEXTO: d.texto, VENCE: 0, FIRMAS: JSON.stringify(d.firmas), ESTADO: 'PENDIENTE', FECHA: nowStr(), CREADO_POR: user.ID_USUARIO };
@@ -3314,7 +3319,12 @@ function apiAcuerdoSave(user, p) {
   }
   var file = folder.createFile(d.blob.setName(rec.ID_ACUERDO + '.pdf'));
   rec.ID_ARCHIVO_DRIVE = file.getId(); rec.HASH = acHash(file.getBlob().getBytes());
-  withLock(function () { appendObj(AC, rec); });
+  withLock(function () {
+    if (anterior) editable(); // pudo aceptarlo mientras se editaba
+    appendObj(AC, rec);
+    // El anterior solo se retira cuando el corregido ya quedó guardado; sus archivos siguen en Drive.
+    if (anterior) { updateObj(AC, 'ID_ACUERDO', anterior, { ESTADO: 'ELIMINADO' }); audit(user, 'ACUERDO_EDITAR', 'ACUERDO', anterior, 'Reemplazado por ' + rec.ID_ACUERDO); }
+  });
   // Si el vendedor aún no tenía DNI en su ficha, se recuerda para el próximo acuerdo.
   if (headers('USUARIOS').indexOf('DNI') < 0) initSheets();
   var vend = findOne('USUARIOS', 'ID_USUARIO', d.firmas.VENDEDOR.id);
@@ -3399,7 +3409,16 @@ function apiAcuerdoEliminar(user, p) {
   });
   return true;
 }
-function apiAcuerdosList(user) { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO, user.ID_USUARIO); }).reverse(); }
+function apiAcuerdosList(user) { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { var o = acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO, user.ID_USUARIO); if (a.ESTADO === 'PENDIENTE') o.editar = acDatosEdicion(a); return o; }).reverse(); }
+// Datos para volver a llenar el formulario al editar.
+function acDatosEdicion(a) {
+  var f = acFirmas(a) || {}, P = f.PROPIETARIA || {}, V = f.VENDEDOR || {}, horas = num(f.horas);
+  var v = { id: a.ID_ACUERDO, idCliente: a.ID_CLIENTE, idProyecto: a.ID_PROYECTO, titulo: a.TITULO, idFirmaProp: P.id, idFirmaVend: V.id, propietaria: P.nombre, dniPropietaria: P.dni, dniVendedor: V.dni };
+  if (horas) { v.dias = Math.floor(horas / 24); v.horas = horas % 24; }
+  Object.keys(f.DATOS || {}).forEach(function (k) { v[k] = f.DATOS[k]; });
+  Object.keys(v).forEach(function (k) { if (v[k] === undefined || v[k] === '') delete v[k]; });
+  return v;
+}
 function apiAcuerdoFirmantes(user) {
   var dniDueno = String(cfg('PROPIETARIO_DNI', '')); if (/^\d{7}$/.test(dniDueno)) dniDueno = '0' + dniDueno; // la hoja puede quitar el cero inicial
   return { yo: user.ID_USUARIO, dueno: { nombre: cfg('PROPIETARIO_NOMBRE', ''), dni: dniDueno }, usuarios: readAll('USUARIOS').filter(function (u) { return u.ESTADO === 'ACTIVO'; }).map(function (u) { return { id: u.ID_USUARIO, nombre: u.NOMBRE_COMPLETO, rol: u.ROL, dni: String(u.DNI || '') }; }) };
