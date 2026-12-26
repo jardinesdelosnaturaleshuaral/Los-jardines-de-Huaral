@@ -375,19 +375,22 @@ function apiUserSave(user, p) {
   if (!isEmail(correo)) throw new Error('Correo no válido');
   var pct = num(p.PORCENTAJE_COMISION); if (pct < 0 || pct > 100) throw new Error('Porcentaje de comisión inválido (0–100)');
   var tel = str(p.TELEFONO, 20);
+  var dni = str(p.DNI, 15);
+  if (dni && normDni(dni).length < 8) throw new Error('El DNI debe tener al menos 8 dígitos');
+  if (headers('USUARIOS').indexOf('DNI') < 0) initSheets();
   return withLock(function () {
     var dup = readAll('USUARIOS').filter(function (u) { return String(u.CORREO).toLowerCase() === correo && u.ID_USUARIO !== id; })[0];
     if (dup) throw new Error('El correo ya está registrado');
     if (id) {
       var cur = findOne('USUARIOS', 'ID_USUARIO', id); if (!cur) throw new Error('Usuario no encontrado');
       if (id === user.ID_USUARIO && rol !== 'ADMIN') throw new Error('No puede quitarse el rol de administrador');
-      var u = updateObj('USUARIOS', 'ID_USUARIO', id, { NOMBRE_COMPLETO: nombre, CORREO: correo, TELEFONO: tel, ROL: rol, PORCENTAJE_COMISION: pct, RECIBE_INFORMES: yn(p.RECIBE_INFORMES) });
+      var u = updateObj('USUARIOS', 'ID_USUARIO', id, { NOMBRE_COMPLETO: nombre, CORREO: correo, TELEFONO: tel, DNI: dni, ROL: rol, PORCENTAJE_COMISION: pct, RECIBE_INFORMES: yn(p.RECIBE_INFORMES) });
       if (rol === 'VENDEDOR' && u.ESTADO === 'ACTIVO') sellerFolder(id);
       audit(user, 'USUARIO_EDITAR', 'USUARIO', id, { rol: rol, pct: pct });
       return { user: safeUser(u) };
     }
     var nid = uid('USR'), temp = randomPassword(), salt = newSalt();
-    appendObj('USUARIOS', { ID_USUARIO: nid, NOMBRE_COMPLETO: nombre, CORREO: correo, TELEFONO: tel, ROL: rol, PASSWORD_HASH: hashPwd(temp, salt), SALT: salt, PORCENTAJE_COMISION: pct, ID_CARPETA_DRIVE: '', RECIBE_INFORMES: yn(p.RECIBE_INFORMES), ESTADO: 'ACTIVO', FECHA_REGISTRO: nowStr(), ULTIMO_ACCESO: '', DEBE_CAMBIAR_CLAVE: 'SI' });
+    appendObj('USUARIOS', { ID_USUARIO: nid, NOMBRE_COMPLETO: nombre, CORREO: correo, TELEFONO: tel, ROL: rol, PASSWORD_HASH: hashPwd(temp, salt), SALT: salt, PORCENTAJE_COMISION: pct, ID_CARPETA_DRIVE: '', RECIBE_INFORMES: yn(p.RECIBE_INFORMES), ESTADO: 'ACTIVO', FECHA_REGISTRO: nowStr(), ULTIMO_ACCESO: '', DEBE_CAMBIAR_CLAVE: 'SI', DNI: dni });
     if (rol === 'VENDEDOR') sellerFolder(nid);
     audit(user, 'USUARIO_CREAR', 'USUARIO', nid, { rol: rol });
     return { user: safeUser(findOne('USUARIOS', 'ID_USUARIO', nid)), tempPassword: temp };
@@ -3291,6 +3294,10 @@ function apiAcuerdoSave(user, p) {
   var file = folder.createFile(d.blob.setName(rec.ID_ACUERDO + '.pdf'));
   rec.ID_ARCHIVO_DRIVE = file.getId(); rec.HASH = acHash(file.getBlob().getBytes());
   withLock(function () { appendObj(AC, rec); });
+  // Si el vendedor aún no tenía DNI en su ficha, se recuerda para el próximo acuerdo.
+  if (headers('USUARIOS').indexOf('DNI') < 0) initSheets();
+  var vend = findOne('USUARIOS', 'ID_USUARIO', d.firmas.VENDEDOR.id);
+  if (vend && !vend.DNI) withLock(function () { updateObj('USUARIOS', 'ID_USUARIO', vend.ID_USUARIO, { DNI: d.firmas.VENDEDOR.dni }); });
   audit(user, 'ACUERDO_CREAR', 'CLIENTE', c.ID_CLIENTE, rec.ID_ACUERDO);
   return rec.ID_ACUERDO;
 }
@@ -3373,7 +3380,8 @@ function apiAcuerdoEliminar(user, p) {
 }
 function apiAcuerdosList(user) { var cm = mapBy('CLIENTES', 'ID_CLIENTE'); return readAll(AC).filter(function (a) { return a.ESTADO !== 'ELIMINADO'; }).map(function (a) { return acOut(a, (cm[a.ID_CLIENTE] || {}).NOMBRE_COMPLETO, user.ID_USUARIO); }).reverse(); }
 function apiAcuerdoFirmantes(user) {
-  return { yo: user.ID_USUARIO, usuarios: readAll('USUARIOS').filter(function (u) { return u.ESTADO === 'ACTIVO'; }).map(function (u) { return { id: u.ID_USUARIO, nombre: u.NOMBRE_COMPLETO, rol: u.ROL }; }) };
+  var dniDueno = String(cfg('PROPIETARIO_DNI', '')); if (/^\d{7}$/.test(dniDueno)) dniDueno = '0' + dniDueno; // la hoja puede quitar el cero inicial
+  return { yo: user.ID_USUARIO, dueno: { nombre: cfg('PROPIETARIO_NOMBRE', ''), dni: dniDueno }, usuarios: readAll('USUARIOS').filter(function (u) { return u.ESTADO === 'ACTIVO'; }).map(function (u) { return { id: u.ID_USUARIO, nombre: u.NOMBRE_COMPLETO, rol: u.ROL, dni: String(u.DNI || '') }; }) };
 }
 function acAsignado(user, a) { return acFirmantes(a).some(function (x) { return x.id === user.ID_USUARIO; }); }
 function apiAcuerdosMios(user) {
