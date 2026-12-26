@@ -5172,18 +5172,75 @@ function contractForm(v) {
   formModal({ title: 'Contrato de ' + v.CODIGO_VENTA, submitText: 'Subir contrato', fields: [{ k: 'file', l: 'Contrato (PDF)', type: 'file', accept: 'application/pdf', req: 1, full: 1 }, { k: 'observaciones', l: 'Observaciones', full: 1 }], onSubmit: async function (x) { var b = await fileToB64(x.file); await api('contractUpload', { idVenta: v.ID_VENTA, base64: b, observaciones: x.observaciones }); toast('Contrato registrado', 'ok'); } });
 }
 /* ---------------------------------------------------------------- portal del cliente: acceso que entrega el personal */
+/* Dirección desde la que trabaja el personal: vacía dentro de Apps Script (ahí decide el servidor) */
+function webActual() { return (window.google && google.script && google.script.run) ? '' : location.origin + location.pathname; }
+/* Tipos de mensaje: [código, nombre, introducción, pasos que hace el cliente después de ingresar] */
+var PA_TIPOS = [
+  ['NORMAL', 'Acceso al portal (normal)', 'ya puedes ver tus lotes, pagos y cronograma en el portal de clientes de {EMP}.', [
+    'En la primera pantalla verás tus lotes y cuánto llevas pagado.',
+    'Toca «📅 Cronograma» para ver tus fechas de pago o «🧾 Mis pagos» para ver tus pagos.',
+    'Tus contratos están en «📄 Mis documentos».']],
+  ['DEV_FIRMA', 'Devolución: firmar el acuerdo', 'te escribimos de {EMP} por la devolución de tu dinero. Para continuar debes leer y firmar tu acuerdo desde el celular.', [
+    'Busca «✍️ Mis acuerdos» y toca «📄 Leer el documento».',
+    'Lee todo el documento (montos, fecha y cuenta de la devolución).',
+    'Si estás de acuerdo, marca «Leí todo el documento y estoy de acuerdo».',
+    'Escribe otra vez tu clave de 6 números y toca «✔ Acepto y firmo».',
+    'El acuerdo tiene un plazo para responder: hazlo cuanto antes. Si algo no está claro, no firmes y consulta a tu asesor.']],
+  ['DEV_HECHA', 'Devolución: ya registrada (ver voucher)', '{EMP} ya registró tu devolución. Puedes ver el voucher desde tu celular.', [
+    'Busca «✍️ Mis acuerdos».',
+    'Toca «⬇ Ver mi documento firmado».',
+    'El voucher de la devolución está en la última hoja. Si quieres guardarlo, toca «⬇ Descargar PDF».']],
+  ['FIRMA', 'Documento pendiente de firma', 'tienes un documento de {EMP} pendiente de firma.', [
+    'Busca «✍️ Mis acuerdos» y toca «📄 Leer el documento».',
+    'Lee todo el documento.',
+    'Si estás de acuerdo, marca «Leí todo el documento y estoy de acuerdo».',
+    'Escribe otra vez tu clave de 6 números y toca «✔ Acepto y firmo».',
+    'Hazlo antes de que venza el plazo. Si tienes dudas, no firmes y consulta a tu asesor.']],
+  ['PAGO', 'Revisar pagos y cronograma', 'te pedimos revisar tu cronograma y tus pagos en el portal de {EMP}.', [
+    'En tu lote verás tu próximo pago o si tienes cuotas vencidas.',
+    'Toca «📅 Cronograma» para ver las fechas y «🧾 Mis pagos» para revisar lo que ya pagaste.',
+    'Si algún dato no coincide, toca «💬 Escribir a mi asesor».']],
+  ['OTRO', 'Otro (escribir mi mensaje)', '[escribe aquí tu mensaje]', []]
+];
+function paMensaje(tipo, r, x) {
+  var t = PA_TIPOS.filter(function (y) { return y[0] === tipo; })[0] || PA_TIPOS[0];
+  var link = x.url + (x.url.indexOf('?') >= 0 ? '&' : '?') + 'portal=1';
+  var pasos = ['Abre este enlace: ' + link, 'Escribe tu DNI: ' + x.dni,
+    x.pin ? 'Escribe tu clave: ' + x.pin : 'Escribe tu clave de 6 números (la misma que ya tienes).', 'Toca «Ingresar».'].concat(t[3]);
+  return 'Hola ' + String(r.NOMBRE_COMPLETO || '').trim().split(/\s+/)[0] + ', ' + t[2].replace('{EMP}', function () { return x.empresa || 'la inmobiliaria'; }) +
+    '\n\n*PASO A PASO*\n' + pasos.map(function (p, i) { return (i + 1) + '. ' + p; }).join('\n') +
+    '\n\n' + (x.pin ? 'Guarda esta clave y no la compartas.' : 'No compartas tu clave. Si la olvidaste, pide una nueva a tu asesor.');
+}
+function paCompartir(box, r, x) {
+  var antes = $('#pa_tipo', box), elegido = antes ? antes.value : 'NORMAL';
+  box.innerHTML = '<label class="f"><span class="lt">¿Qué vas a enviar?</span><select id="pa_tipo">' + PA_TIPOS.map(function (t) { return '<option value="' + t[0] + '">' + esc(t[1]) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="f"><span class="lt">Mensaje (puedes editarlo)</span><textarea id="pa_msg" rows="14"></textarea></label>' +
+    '<div class="row">' + (x.tel ? '<a class="btn btn-wa" id="pa_wa" target="_blank" rel="noopener" data-keep>💬 Enviar por WhatsApp</a>' : '<span class="small muted">El cliente no tiene celular registrado.</span>') + '<button class="btn" id="pa_cp">📋 Copiar mensaje</button></div>';
+  var sel = $('#pa_tipo', box), txt = $('#pa_msg', box), wa = $('#pa_wa', box);
+  function enlace() { if (wa) wa.href = 'https://wa.me/' + x.tel + '?text=' + encodeURIComponent(txt.value); }
+  sel.onchange = function () { txt.value = paMensaje(sel.value, r, x); enlace(); };
+  txt.oninput = enlace;
+  sel.value = elegido;
+  sel.onchange();
+  $('#pa_cp', box).onclick = function () {
+    function mal() { txt.select(); toast('Copie el mensaje manualmente'); }
+    try { navigator.clipboard.writeText(txt.value).then(function () { toast('Mensaje copiado', 'ok'); }, mal); } catch (e) { mal(); }
+  };
+}
 function portalAccessDialog(r, ctl) {
   var on = r.PORTAL_ACTIVO === 'SI';
-  var m = modal({ title: 'Portal del cliente · ' + r.NOMBRE_COMPLETO, sub: 'El cliente entra con su DNI y una clave de 6 dígitos', icon: 'key', body: '<p>' + (on ? 'El cliente <b>ya tiene acceso</b>. Si perdió su clave, genere una nueva: la anterior dejará de funcionar.' : 'Genere una clave para que <b>' + esc(r.NOMBRE_COMPLETO) + '</b> vea sus lotes, pagos, cronograma, recibos y documentos.') + '</p><div id="pa_out"></div>',
+  var m = modal({ title: 'Portal del cliente · ' + r.NOMBRE_COMPLETO, sub: 'El cliente entra con su DNI y una clave de 6 dígitos', icon: 'key', body: '<p>' + (on ? 'El cliente <b>ya tiene acceso</b>. Puede enviarle un mensaje sin cambiar su clave. Genere una nueva solo si la perdió: la anterior dejará de funcionar.' : 'Genere una clave para que <b>' + esc(r.NOMBRE_COMPLETO) + '</b> vea sus lotes, pagos, cronograma, recibos y documentos.') + '</p><div id="pa_out"></div><div id="pa_share"></div>',
     foot: '<button class="btn" id="pa_x">Cerrar</button>' + (on ? '<button class="btn btn-danger" id="pa_off">Quitar acceso</button>' : '') + '<button class="btn btn-primary" id="pa_gen">🔑 ' + (on ? 'Generar nueva clave' : 'Generar clave') + '</button>' });
+  var conClave = false;
   $('#pa_x', m.el).onclick = m.close;
+  if (on) api('portalAccess', { id: r.ID_CLIENTE, accion: 'ENLACE', web: webActual() }).then(function (x) { if (!conClave) paCompartir($('#pa_share', m.el), r, x); }).catch(fail);
   $('#pa_gen', m.el).onclick = async function () {
     var b = this; b.disabled = true;
     try {
-      var x = await api('portalAccess', { id: r.ID_CLIENTE });
-      $('#pa_out', m.el).innerHTML = '<div class="card center" style="margin:8px 0"><div class="small muted">DNI</div><div style="font-size:22px;font-weight:800">' + esc(x.dni) + '</div><div class="small muted" style="margin-top:6px">Clave</div><div style="font-size:30px;font-weight:800;letter-spacing:6px;font-family:monospace">' + esc(x.pin) + '</div></div><p class="small muted">Esta clave no se volverá a mostrar. Envíela al cliente por un medio seguro.</p>' +
-        '<div class="row">' + (x.wa ? '<a class="btn btn-wa" target="_blank" rel="noopener" data-keep href="' + esc(x.wa) + '">💬 Enviar por WhatsApp</a>' : '<span class="small muted">El cliente no tiene celular registrado.</span>') + '<button class="btn" id="pa_cp">📋 Copiar mensaje</button></div>';
-      $('#pa_cp', m.el).onclick = function () { try { navigator.clipboard.writeText(x.mensaje); toast('Mensaje copiado', 'ok'); } catch (e) { toast('Copie el mensaje manualmente'); } };
+      var x = await api('portalAccess', { id: r.ID_CLIENTE, web: webActual() });
+      conClave = true;
+      $('#pa_out', m.el).innerHTML = '<div class="card center" style="margin:8px 0"><div class="small muted">DNI</div><div style="font-size:22px;font-weight:800">' + esc(x.dni) + '</div><div class="small muted" style="margin-top:6px">Clave</div><div style="font-size:30px;font-weight:800;letter-spacing:6px;font-family:monospace">' + esc(x.pin) + '</div></div><p class="small muted">Esta clave no se volverá a mostrar. Envíela al cliente por un medio seguro.</p>';
+      paCompartir($('#pa_share', m.el), r, x);
       b.textContent = '🔑 Generar otra clave'; if (ctl) ctl.reload();
     } catch (e) { fail(e); } finally { b.disabled = false; }
   };
@@ -6562,6 +6619,15 @@ async function aiCfg(box) {
 function aiUso(box) { CUR = ListView(box, { action: 'aiUsage', searchPh: 'Filtrar…', empty: 'Sin consumo registrado', cols: [{ t: 'Fecha', f: function (r) { return esc(fmtDate(r.FECHA_HORA)); } }, { t: 'Usuario', k: 'USUARIO' }, { t: 'Modelo', k: 'MODELO' }, { t: 'Tokens entrada', k: 'TOKENS_PROMPT' }, { t: 'Tokens salida', k: 'TOKENS_RESPUESTA' }, { t: 'Total', k: 'TOKENS_TOTAL' }, { t: 'Estado', f: function (r) { return badge(r.ESTADO); } }] }); }
 function aiRep(box) { CUR = ListView(box, { action: 'aiReportsList', searchPh: 'Filtrar…', empty: 'Aún no guardó reportes', cols: [{ t: 'Fecha', f: function (r) { return esc(fmtDate(r.FECHA)); } }, { t: 'Tipo', k: 'TIPO' }, { t: 'Contenido', f: function (r) { return '<span class="small">' + esc(String(r.CONTENIDO).slice(0, 180)) + '…</span>'; } }], actions: function () { return [['Ver', 'v']]; }, on: { v: function (r) { modal({ title: 'Reporte IA · ' + fmtDate(r.FECHA), size: 'w', body: '<div style="white-space:pre-wrap">' + mdLite(r.CONTENIDO) + '</div>' }); } } }); }
 
+/* ¿El enlace trae ?portal=1? Dentro de Apps Script los parámetros solo se leen con google.script.url */
+function pidePortal() {
+  var directo = /[?&]portal=1/.test(location.search);
+  if (directo || !(window.google && google.script && google.script.url)) return Promise.resolve(directo);
+  return new Promise(function (res) {
+    setTimeout(function () { res(false); }, 3000);
+    google.script.url.getLocation(function (l) { res(!!(l && l.parameter && l.parameter.portal === '1')); });
+  });
+}
 /* ====================================================================== arranque */
 (async function init() {
   applyTheme(store('themeSel') || 'light'); // por defecto claro; el modo oscuro solo si el usuario lo eligió con el botón 🌓
@@ -6570,7 +6636,7 @@ function aiRep(box) { CUR = ListView(box, { action: 'aiReportsList', searchPh: '
   await tcBrowser();
   if (await restoreSession()) enterApp();
   else if (store('ctk') && (cpLoader('Cargando tu portal'), await portalRestore())) cpLoaderEnd();
-  else if (/[?&]portal=1/.test(location.search)) { renderPortalLogin(); cpLoaderEnd(); }
+  else if (await pidePortal()) { renderPortalLogin(); cpLoaderEnd(); }
   else { try { await renderPublic(); } catch (e) {} cpLoaderEnd(); }
 })();
 try { window.addEventListener('scroll', function () { document.body.classList.toggle('sc', window.scrollY > 4); }, { passive: true }); } catch (e) {}
