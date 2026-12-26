@@ -2966,23 +2966,44 @@ function receiptData(g, por) {
 function cliEnsure() { var h = headers('CLIENTES'); if (h.indexOf('PORTAL_ACTIVO') < 0 || h.indexOf('PORTAL_PIN_HASH') < 0 || h.indexOf('PORTAL_SALT') < 0 || h.indexOf('PORTAL_ULTIMO_ACCESO') < 0) initSheets(); }
 function normDni(d) { return String(d || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); }
 function newPin() { var d = ''; while (d.length < 6) d += String(parseInt(Utilities.getUuid().replace(/-/g, '').substr(0, 8), 16) % 10); return d; }
+// Elige la dirección que se envía al cliente: 1) la página (Vercel u otro dominio) desde la que trabaja el personal,
+// 2) la «Dirección pública de la página web» de Configuración, 3) la última de Vercel usada por un administrador,
+// 4) recién al final, la de Apps Script.
+function portalBaseUrl(user, web) {
+  function limpia(v) {
+    v = String(v || '').trim();
+    if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+    v = v.split('#')[0].split('?')[0];
+    return /^https:\/\/[^\s"'<>\\@]+\.[^\s"'<>\\@]+$/i.test(v) && !/^https:\/\/([^\/]+\.)?(google|googleusercontent)\.com(\/|$)/i.test(v) ? v : '';
+  }
+  var props = PropertiesService.getScriptProperties(), actual = limpia(web);
+  if (actual) { if (user.ROL === 'ADMIN') props.setProperty('URL_WEB_DETECTADA', actual); return actual; }
+  return limpia(cfg('URL_SITIO_WEB', '')) || limpia(props.getProperty('URL_WEB_DETECTADA')) || appUrl();
+}
 // Personal: genera (o desactiva) la clave del portal. La misma clave sirve para todas las fichas del cliente con ese DNI.
 function apiPortalAccess(user, p) {
   cliEnsure();
   var c = findOne('CLIENTES', 'ID_CLIENTE', reqStr(p.id, 'Cliente', 40));
   if (!c || (user.ROL !== 'ADMIN' && c.ID_VENDEDOR !== user.ID_USUARIO)) throw new Error('Cliente no encontrado');
   var dni = normDni(c.DNI); if (dni.length < 6) throw new Error('El cliente no tiene un DNI válido');
-  var accion = oneOf(p.accion || 'GENERAR', ['GENERAR', 'DESACTIVAR'], 'Acción'), fichas = readAll('CLIENTES').filter(function (x) { return normDni(x.DNI) === dni; });
+  var accion = oneOf(p.accion || 'GENERAR', ['GENERAR', 'DESACTIVAR', 'ENLACE'], 'Acción'), fichas = readAll('CLIENTES').filter(function (x) { return normDni(x.DNI) === dni; });
   if (user.ROL !== 'ADMIN') fichas = fichas.filter(function (x) { return x.ID_VENDEDOR === user.ID_USUARIO; });
+  var url = publicUrl(), emp = cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), tel = String(c.TELEFONO || '').replace(/\D/g, '');
+  if (/^9\d{8}$/.test(tel)) tel = '51' + tel;
+  if (tel.length < 9) tel = '';
+  if (accion !== 'DESACTIVAR') url = portalBaseUrl(user, p.web);
+  // ENLACE: datos para enviar un mensaje SIN cambiar la clave que el cliente ya tiene.
+  if (accion === 'ENLACE') {
+    if (c.PORTAL_ACTIVO !== 'SI') throw new Error('El cliente todavía no tiene acceso al portal');
+    return { activo: true, dni: dni, url: url, tel: tel, empresa: emp };
+  }
   return withLock(function () {
     if (accion === 'DESACTIVAR') { fichas.forEach(function (x) { updateObj('CLIENTES', 'ID_CLIENTE', x.ID_CLIENTE, { PORTAL_ACTIVO: 'NO', PORTAL_PIN_HASH: '', PORTAL_SALT: '' }); }); audit(user, 'PORTAL_DESACTIVAR', 'CLIENTE', c.ID_CLIENTE, dni); return { activo: false }; }
     var pin = newPin(), salt = newSalt(), h = hashPwd(pin, salt);
     fichas.forEach(function (x) { updateObj('CLIENTES', 'ID_CLIENTE', x.ID_CLIENTE, { PORTAL_ACTIVO: 'SI', PORTAL_PIN_HASH: h, PORTAL_SALT: salt }); });
     audit(user, 'PORTAL_CLAVE', 'CLIENTE', c.ID_CLIENTE, dni + ' · ' + fichas.length + ' ficha(s)');
-    var url = publicUrl(), emp = cfg('NOMBRE_EMPRESA', 'Inmobiliaria'), tel = String(c.TELEFONO || '').replace(/\D/g, '');
-    if (/^9\d{8}$/.test(tel)) tel = '51' + tel;
     var msg = 'Hola ' + String(c.NOMBRE_COMPLETO || '').split(' ')[0] + ', ya puedes ver tus lotes, pagos y cronograma en el portal de clientes de ' + emp + '.\n\nIngresa aquí: ' + url + (url.indexOf('?') >= 0 ? '&' : '?') + 'portal=1\nDNI: ' + dni + '\nClave: ' + pin + '\n\nGuarda esta clave; no la compartas.';
-    return { activo: true, pin: pin, dni: dni, url: url, wa: tel.length >= 9 ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg) : '', mensaje: msg };
+    return { activo: true, pin: pin, dni: dni, url: url, tel: tel, empresa: emp, wa: tel ? 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg) : '', mensaje: msg };
   });
 }
 function apiPortalLogin(_u, p) {
