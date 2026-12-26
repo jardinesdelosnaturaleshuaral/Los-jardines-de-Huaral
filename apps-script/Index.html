@@ -1951,9 +1951,9 @@ function apiDiagnose(url) {
   return _apiDiag;
 }
 /* Caché de cliente (solo lecturas livianas) + deduplicación de llamadas simultáneas; se vacía al modificar datos */
-var APIC = { data: {}, inflight: {} };
+var APIC = { data: {}, inflight: {}, gen: 0 };
 var APIC_TTL = { projectsLite: 60000, sellersLite: 60000, banksList: 120000, clientsLite: 45000, operationsLite: 30000, dashboard: 20000, publicCatalog: 60000, publicPlan: 30000, plansList: 30000, publicCalendar: 30000 };
-var APIC_MUT = /(Save|Create|Delete|Purge|Confirm|Cancel|Toggle|Upload|Remove|Review|SetState|Assign|Pay$|Submit|ResetPassword|SendNow|Note|Reject|Scan|Inquiry|changePassword|^login$|^logout$)/;
+var APIC_MUT = /(Save|Create|Delete|Purge|Confirm|Cancel|Toggle|Upload|Remove|Review|SetState|Assign|Pay$|Submit|ResetPassword|SendNow|Note|Reject|Scan|Inquiry|Bulk|Edit|Split|Revert|Enable|Check|Refresh|Anular|Devolucion|Aceptar|Access|changePassword|^login$|^logout$)/;
 /* Indicador de carga: gira el botón pulsado y, si la llamada tarda, muestra «Procesando…» y evita el doble clic */
 var LD = { btn: null, t: 0, n: 0, timer: null };
 document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('button, .btn') : null; if (b) { LD.btn = b; LD.t = Date.now(); } }, true);
@@ -1981,17 +1981,30 @@ function api(action, payload, quiet) {
   }
   return p.then(function (d) { fin(); return d; }, function (e) { fin(); throw e; });
 }
+/* Cambios que se ven en toda la aplicación (nombre, logo, textos, colores, tipo de cambio, asesores): se recargan al guardar */
+var APIC_GLOBAL = /^(configSave|brandUpload|userSave|userToggle|userDelete|exchangeRefresh)$/;
+function apicClear() { APIC.data = {}; APIC.inflight = {}; APIC.gen++; }
 function apiCore(action, payload, quiet) {
   var ttl = APIC_TTL[action];
-  if (!ttl) { if (APIC_MUT.test(action)) { APIC.data = {}; APIC.inflight = {}; } return apiRaw(action, payload, quiet); }
+  if (!ttl) {
+    if (!APIC_MUT.test(action)) return apiRaw(action, payload, quiet);
+    apicClear();
+    return apiRaw(action, payload, quiet).then(function (d) {
+      apicClear(); // lo leído mientras se guardaba ya no sirve
+      if (!APIC_GLOBAL.test(action)) return d;
+      return refreshBrand().catch(function () {}).then(function () { return d; });
+    }, function (e) { apicClear(); throw e; });
+  }
   var key = (S.token || '') + '|' + action + '|' + JSON.stringify(payload || {}), hit = APIC.data[key];
   if (hit && Date.now() - hit.t < ttl) return Promise.resolve(JSON.parse(hit.v));
   if (APIC.inflight[key]) return APIC.inflight[key].then(function (d) { return JSON.parse(JSON.stringify(d === undefined ? null : d)); });
+  var gen = APIC.gen;
   var p = apiRaw(action, payload, quiet).then(function (d) {
+    if (gen !== APIC.gen) return d; // hubo un cambio mientras se consultaba: no se guarda en caché
     delete APIC.inflight[key];
     try { APIC.data[key] = { t: Date.now(), v: JSON.stringify(d === undefined ? null : d) }; } catch (e) {}
     return d;
-  }, function (e) { delete APIC.inflight[key]; throw e; });
+  }, function (e) { if (gen === APIC.gen) delete APIC.inflight[key]; throw e; });
   APIC.inflight[key] = p;
   return p;
 }
@@ -2227,12 +2240,12 @@ function bindBrand(box, c) {
   blr.oninput = function () { $('#blv', box).textContent = blr.value + ' px'; f.LOGIN_DESENFOQUE.value = blr.value; var d = $('#bgprev > div', box); if (d) d.style.filter = 'blur(' + blr.value + 'px)'; };
   f.onsubmit = async function (e) {
     e.preventDefault(); var v = {}; $$('input', f).concat($$('input[form=brandf]', box)).forEach(function (x) { if (x.name) v[x.name] = x.value.trim(); }); v.LOGO_URL = normImgUrl(v.LOGO_URL || ''); v.LOGIN_FONDO_URL = normImgUrl(v.LOGIN_FONDO_URL || '');
-    try { await api('configSave', { values: v }); await refreshBrand(); saved = S.cfg.color; toast('Marca guardada', 'ok'); } catch (er) { fail(er); }
+    try { await api('configSave', { values: v }); saved = S.cfg.color; toast('Marca guardada', 'ok'); } catch (er) { fail(er); }
   };
   $('#brandrst', box).onclick = async function () {
     var ok = await ask({ title: 'Restablecer', msg: '¿Restablecer colores y textos del login a los valores por defecto? (El logo y el fondo no se borran).' }); if (!ok) return;
     var d = {}; c.items.forEach(function (it) { d[it.CLAVE] = it.VALOR; });
-    try { await api('configSave', { values: { SLOGAN_SISTEMA: 'Gestión inmobiliaria', COLOR_PRINCIPAL: '#6c5ce7', LOGIN_TITULO: 'Bienvenido', LOGIN_SUBTITULO: 'Ingresa con tu correo y contraseña', LOGIN_LEMA: 'Gestiona proyectos, ventas y comisiones en un solo lugar', LOGIN_DESCRIPCION: 'Plataforma para administradores y vendedores.', LOGIN_DESENFOQUE: '12' } }); await refreshBrand(); toast('Valores restablecidos', 'ok'); route('config'); } catch (er) { fail(er); }
+    try { await api('configSave', { values: { SLOGAN_SISTEMA: 'Gestión inmobiliaria', COLOR_PRINCIPAL: '#6c5ce7', LOGIN_TITULO: 'Bienvenido', LOGIN_SUBTITULO: 'Ingresa con tu correo y contraseña', LOGIN_LEMA: 'Gestiona proyectos, ventas y comisiones en un solo lugar', LOGIN_DESCRIPCION: 'Plataforma para administradores y vendedores.', LOGIN_DESENFOQUE: '12' } }); toast('Valores restablecidos', 'ok'); route('config'); } catch (er) { fail(er); }
   };
   var saved = m.COLOR_PRINCIPAL || '#6c5ce7', colpk = $('#colpk', box);
   function previewColor(c) {
@@ -2383,7 +2396,7 @@ function bindBanner(box) {
           var blob = await resizeImg(files[i], 2400, 'image/jpeg', 0.86), r = await api('brandUpload', { campo: 'BANNER_FONDOS', mime: 'image/jpeg', base64: await fileToB64(blob) });
           list.push(r.url); ok++; draw();
         }
-        await api('configSave', { values: { BANNER_FONDOS: list.join('\n') } }); await refreshBrand();
+        await api('configSave', { values: { BANNER_FONDOS: list.join('\n') } }); 
         delete st.dataset.busy; draw(); toast(ok + (ok === 1 ? ' imagen subida' : ' imágenes subidas') + ' y guardadas en el carrusel', 'ok');
       } catch (x) { delete st.dataset.busy; draw(); fail(x); } finally { b.disabled = false; b.textContent = '⬆ Subir imágenes'; }
     };
@@ -2479,12 +2492,12 @@ function bindBanner(box) {
         if (cut && $('#bnr_cut', f) && $('#bnr_cut', f).checked) { b.textContent = 'Quitando fondo…'; blob = await cutWhiteBg(file, 1600); if (blob) png = true; else toast('No se detectó un fondo liso: la foto se sube tal cual. Use un PNG sin fondo o el estilo «Con marco».'); b.textContent = 'Subiendo…'; }
         if (!blob) blob = await resizeImg(file, k === 'BANNER_PERSONA_URL' ? 1600 : 2400, png ? 'image/png' : 'image/jpeg', 0.88);
         var r = await api('brandUpload', { campo: k, mime: png ? 'image/png' : 'image/jpeg', base64: await fileToB64(blob) });
-        f.elements[k].value = r.url; prev(k); await refreshBrand(); toast('Imagen subida y guardada', 'ok');
+        f.elements[k].value = r.url; prev(k); toast('Imagen subida y guardada', 'ok');
       } catch (x) { fail(x); } finally { b.disabled = false; b.textContent = '⬆ Subir imagen'; }
     };
   });
   ['BANNER_FONDO_URL', 'BANNER_PERSONA_URL'].forEach(function (k) { if (f.elements[k].value.trim()) prev(k); });
-  f.onsubmit = async function (e) { e.preventDefault(); var bk = Object.keys(bad)[0]; if (bk) { toast((({ BANNER_FONDO_URL: 'Imagen de fondo: ', BANNER_VIDEO_URL: 'Video de fondo: ', HISTORIA_VIDEO_URL: 'Video vertical: ', HISTORIA_VIDEOS: 'Más videos de la historia: ', BANNER_FONDOS: 'Carrusel: ' })[bk] || 'Foto del asesor: ') + bad[bk], 'err'); return; } var v = {}; BANNER_KEYS.forEach(function (k) { v[k] = f.elements[k].value.trim(); }); v.BANNER_FONDO_URL = normImgUrl(v.BANNER_FONDO_URL); v.BANNER_PERSONA_URL = normImgUrl(v.BANNER_PERSONA_URL); v.BANNER_VIDEO_URL = normVidUrl(v.BANNER_VIDEO_URL); v.HISTORIA_VIDEO_URL = normVidUrl(v.HISTORIA_VIDEO_URL); try { await api('configSave', { values: v }); await refreshBrand();
+  f.onsubmit = async function (e) { e.preventDefault(); var bk = Object.keys(bad)[0]; if (bk) { toast((({ BANNER_FONDO_URL: 'Imagen de fondo: ', BANNER_VIDEO_URL: 'Video de fondo: ', HISTORIA_VIDEO_URL: 'Video vertical: ', HISTORIA_VIDEOS: 'Más videos de la historia: ', BANNER_FONDOS: 'Carrusel: ' })[bk] || 'Foto del asesor: ') + bad[bk], 'err'); return; } var v = {}; BANNER_KEYS.forEach(function (k) { v[k] = f.elements[k].value.trim(); }); v.BANNER_FONDO_URL = normImgUrl(v.BANNER_FONDO_URL); v.BANNER_PERSONA_URL = normImgUrl(v.BANNER_PERSONA_URL); v.BANNER_VIDEO_URL = normVidUrl(v.BANNER_VIDEO_URL); v.HISTORIA_VIDEO_URL = normVidUrl(v.HISTORIA_VIDEO_URL); try { await api('configSave', { values: v }); 
     // Verifica que el servidor sí guardó y entrega todos los videos de la historia
     var want = {}; [v.HISTORIA_VIDEO_URL].concat(String(v.HISTORIA_VIDEOS || '').split('\n')).forEach(function (x) { x = normVidUrl(String(x || '').trim()); if (x) want[ytIdC(x) ? 'yt:' + ytIdC(x) : x] = 1; });
     var nw = Object.keys(want).length, hs = (S.cfg && S.cfg.banner && S.cfg.banner.historia) || null, got = hs ? ((hs.lista && hs.lista.length) || 1) : 0;
@@ -2566,7 +2579,7 @@ function bindAviso(box) {
     if (v.AVISO_ENLACE && !/^https:\/\//i.test(v.AVISO_ENLACE)) { toast('El enlace del botón debe empezar con https://', 'err'); return; }
     if (v.AVISO_DESDE && v.AVISO_HASTA && v.AVISO_HASTA < v.AVISO_DESDE) { toast('La fecha «hasta» no puede ser anterior a «desde»', 'err'); return; }
     try {
-      await api('configSave', { values: v }); store('avx', null); await refreshBrand();
+      await api('configSave', { values: v }); store('avx', null); 
       try { var r = await api('me', {}, true); S.avisoApp = r.aviso || null; var old = $('.av-app'); if (old) old.remove(); var mn = $('.main'); if (mn) mn.insertAdjacentHTML('afterbegin', avisoAppHtml()); } catch (x) {}
       toast(v.AVISO_ACTIVO === 'SI' ? 'Aviso guardado y publicado' : 'Aviso guardado (apagado)', 'ok');
     } catch (x) { fail(x); }
@@ -2615,7 +2628,7 @@ function bindUbic(box) {
       var b = $('[data-uu="' + n + '"]', f); b.disabled = true; b.textContent = 'Subiendo…';
       try {
         var blob = await resizeImg(file, 1600, 'image/jpeg', 0.85), r = await api('brandUpload', { campo: k, mime: 'image/jpeg', base64: await fileToB64(blob) });
-        f.elements[k].value = r.url; prev(n); await refreshBrand(); toast('Imagen subida y guardada', 'ok');
+        f.elements[k].value = r.url; prev(n); toast('Imagen subida y guardada', 'ok');
       } catch (x) { fail(x); } finally { b.disabled = false; b.textContent = '⬆ Subir imagen'; }
     };
     prev(n);
@@ -2623,7 +2636,7 @@ function bindUbic(box) {
   f.onsubmit = async function (e) {
     e.preventDefault(); var bn = Object.keys(bad)[0]; if (bn) { toast('Tarjeta ' + bn + ': ' + bad[bn], 'err'); return; }
     var v = {}; UBIC_KEYS.forEach(function (k) { v[k] = f.elements[k].value.trim(); }); v.UBIC1_IMG_URL = normImgUrl(v.UBIC1_IMG_URL); v.UBIC2_IMG_URL = normImgUrl(v.UBIC2_IMG_URL);
-    try { await api('configSave', { values: v }); await refreshBrand(); toast('Tarjetas de ubicación guardadas', 'ok'); } catch (x) { fail(x); }
+    try { await api('configSave', { values: v }); toast('Tarjetas de ubicación guardadas', 'ok'); } catch (x) { fail(x); }
   };
 }
 var CAL_KEYS = ['CALENDARIO_PUBLICO', 'CALENDARIO_SOLICITUDES', 'CALENDARIO_TITULO', 'CALENDARIO_TEXTO', 'CALENDARIO_HORA_INICIO', 'CALENDARIO_HORA_FIN', 'CALENDARIO_DURACION', 'CALENDARIO_DIAS'];
@@ -2654,11 +2667,11 @@ function bindPubColors(box) {
   }
   $$('[data-pk]', box).forEach(function (b) { b.onclick = function () { f.elements[b.dataset.pk].value = b.dataset.c; upd(); }; });
   PUB_KEYS.forEach(function (k) { f.elements[k].addEventListener('input', upd); });
-  f.onsubmit = async function (e) { e.preventDefault(); try { await api('configSave', { values: vals() }); await refreshBrand(); toast('Colores de la página pública guardados', 'ok'); } catch (er) { fail(er); } };
+  f.onsubmit = async function (e) { e.preventDefault(); try { await api('configSave', { values: vals() }); toast('Colores de la página pública guardados', 'ok'); } catch (er) { fail(er); } };
   $('#pcrst', box).onclick = async function () {
     if (!await ask({ title: 'Restablecer colores', msg: '¿Volver a los colores originales de la página pública?' })) return;
     var d = {}; PUB_KEYS.forEach(function (k) { d[k] = PUB_DEF[PUB_KEY_MAP[k]]; });
-    try { await api('configSave', { values: d }); await refreshBrand(); PUB_KEYS.forEach(function (k) { f.elements[k].value = d[k]; }); upd(); toast('Colores restablecidos', 'ok'); } catch (er) { fail(er); }
+    try { await api('configSave', { values: d }); PUB_KEYS.forEach(function (k) { f.elements[k].value = d[k]; }); upd(); toast('Colores restablecidos', 'ok'); } catch (er) { fail(er); }
   };
   upd();
 }
@@ -4832,7 +4845,7 @@ function calSettings() {
       if (!dias.length) throw new Error('Elija al menos un día de atención');
       if (v.CALENDARIO_HORA_FIN <= v.CALENDARIO_HORA_INICIO) throw new Error('La hora «Atención hasta» debe ser posterior a «Atención desde»');
       v.CALENDARIO_DIAS = dias.join(',');
-      await api('configSave', { values: v }); await refreshBrand(); toast('Ajustes del calendario guardados', 'ok'); if (CUR) CUR.reload();
+      await api('configSave', { values: v }); toast('Ajustes del calendario guardados', 'ok'); if (CUR) CUR.reload();
     }
   });
 }
@@ -6490,7 +6503,7 @@ PAGES.config = async function (box) {
     $('#tcup').onclick = async function () { var b = this; b.disabled = true; try { var r = await api('exchangeRefresh'); toast('Tipo de cambio actualizado: S/ ' + r.tc + ' por US$ 1', 'ok'); PAGES.config(box); } catch (er) { fail(er); b.disabled = false; } };
     $('#cfgf').onsubmit = async function (e) { e.preventDefault(); var v = {}; $$('input,select', e.target).forEach(function (x) { if (x.name) v[x.name] = x.value.trim(); }); try { await api('configSave', { values: v }); toast('Configuración guardada', 'ok'); } catch (er) { fail(er); } };
     $('#ownf').onsubmit = async function (e) { e.preventDefault(); var v = {}; $$('input', e.target).forEach(function (x) { v[x.name] = x.value.trim(); }); try { await api('configSave', { values: v }); toast('Datos del dueño guardados', 'ok'); } catch (er) { fail(er); } };
-    $('#empf').onsubmit = async function (e) { e.preventDefault(); var v = {}; $$('input', e.target).forEach(function (x) { if (x.name) v[x.name] = x.value.trim(); }); try { await api('configSave', { values: v }); await refreshBrand(); toast('Datos de la empresa guardados', 'ok'); } catch (er) { fail(er); } };
+    $('#empf').onsubmit = async function (e) { e.preventDefault(); var v = {}; $$('input', e.target).forEach(function (x) { if (x.name) v[x.name] = x.value.trim(); }); try { await api('configSave', { values: v }); toast('Datos de la empresa guardados', 'ok'); } catch (er) { fail(er); } };
     function drawBanks() { $('#bks').innerHTML = '<div class="row">' + bk.map(function (b, i) { return '<span class="badge b-' + (b.ESTADO === 'ACTIVO' ? 'ok' : 'muted') + '" style="cursor:pointer;padding:6px 12px" data-bi="' + i + '">' + esc(b.NOMBRE) + ' ✎</span>'; }).join('') + '</div>'; $$('[data-bi]').forEach(function (el) { el.onclick = function () { bankForm(bk[Number(el.dataset.bi)]); }; }); }
     function bankForm(b) { formModal({ title: b ? 'Editar banco' : 'Nuevo banco', values: b || {}, fields: [{ k: 'NOMBRE', l: 'Nombre', req: 1 }, { k: 'CODIGO', l: 'Código' }, { k: 'ESTADO', l: 'Estado', type: 'select', noEmpty: 1, opts: ['ACTIVO', 'INACTIVO'], def: 'ACTIVO' }],
         after: function (form, m) { if (!b) return; var x = document.createElement('button'); x.type = 'button'; x.className = 'btn btn-danger'; x.style.marginRight = 'auto'; x.innerHTML = ico('trash') + ' Eliminar'; var fd = m.foot.firstChild; fd.insertBefore(x, fd.firstChild); x.onclick = async function () { if (await delRow('bankDelete', { id: b.ID_BANCO }, 'el banco ' + b.NOMBRE, null, 'Los pagos ya registrados conservan el nombre del banco.')) { S.banks = null; m.close(); PAGES.config(box); } }; },
