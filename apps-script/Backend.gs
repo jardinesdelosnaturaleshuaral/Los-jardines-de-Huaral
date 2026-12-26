@@ -3460,7 +3460,11 @@ function apiAcuerdoAnular(user, p) {
   return true;
 }
 function acPropio(S0, id) { var a = findOne(AC, 'ID_ACUERDO', str(id, 40)); if (!a || !S0.ids[a.ID_CLIENTE] || a.ESTADO === 'ANULADO' || a.ESTADO === 'ELIMINADO' || acEstado(a) === 'POR FIRMAR') throw new Error('Documento no disponible'); return a; }
-function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO' && a.ESTADO !== 'ELIMINADO' && acEstado(a) !== 'POR FIRMAR'; }).map(function (a) { return acOut(a); }).reverse(); }
+function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return readAll(AC).filter(function (a) { return S0.ids[a.ID_CLIENTE] && a.ESTADO !== 'ANULADO' && a.ESTADO !== 'ELIMINADO' && acEstado(a) !== 'POR FIRMAR'; }).map(function (a) {
+  var o = acOut(a), d = (acFirmas(a) || {}).DATOS || {}; // cuenta y monto para el aviso de devolución
+  if (d.cuenta) o.cuenta = d.cuenta;
+  if (num(d.importe) > 0) o.devolver = num(d.importe) - num(d.retencion);
+  return o; }).reverse(); }
 function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
 function apiPortalAcuerdoAceptar(_u, p, token) {
   var S0 = portalSession(token), pin = String(p.clave || '').replace(/\D/g, '');
