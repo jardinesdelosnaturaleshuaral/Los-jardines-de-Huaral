@@ -30,6 +30,13 @@ function routes() {
   portalFile: { roles: 'PUBLIC', fn: apiPortalFile },
   portalReceipt: { roles: 'PUBLIC', fn: apiPortalReceipt },
   portalVoucher: { roles: 'PUBLIC', fn: apiPortalVoucher },
+  portalAcuerdos: { roles: 'PUBLIC', fn: apiPortalAcuerdos },
+  portalAcuerdoFile: { roles: 'PUBLIC', fn: apiPortalAcuerdoFile },
+  portalAcuerdoAceptar: { roles: 'PUBLIC', fn: apiPortalAcuerdoAceptar },
+  acuerdosList: { roles: [A], fn: apiAcuerdosList },
+  acuerdoSave: { roles: [A], fn: apiAcuerdoSave },
+  acuerdoFile: { roles: [A], fn: apiAcuerdoFile },
+  acuerdoAnular: { roles: [A], fn: apiAcuerdoAnular },
   // ---- sesión
   logout: { roles: BOTH, fn: apiLogout },
   me: { roles: BOTH, fn: apiMe },
