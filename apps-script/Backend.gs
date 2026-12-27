@@ -3579,8 +3579,18 @@ function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return
   if (num(d.importe) > 0) o.devolver = num(d.importe) - num(d.retencion);
   return o; }).reverse(); }
 function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
+// Aviso previo a los administradores: el cliente marcó la casilla pero todavía no firma. Se envía una sola vez por acuerdo.
+function acAvisoCasilla(S0, id) {
+  var a = acPropio(S0, id), c = S0.fichas.filter(function (x) { return x.ID_CLIENTE === a.ID_CLIENTE; })[0];
+  if (acEstado(a) !== 'PENDIENTE') return null;
+  notifyEvent('ACUERDO_CASILLA', a.ID_ACUERDO, 'ACUERDO', '', '🟡 Aviso previo (aún sin firmar) - ' + c.NOMBRE_COMPLETO,
+    '<p><b>' + esc(c.NOMBRE_COMPLETO) + '</b> (DNI ' + esc(c.DNI) + ') marcó la casilla de conformidad del documento <b>' + esc(a.TITULO) + '</b>.</p>' +
+    '<p><b>Todavía no ha firmado. No haga ningún depósito</b> hasta recibir el correo «Acuerdo aceptado».</p><p>Fecha y hora: ' + esc(nowStr()) + '</p>');
+  return null;
+}
 function apiPortalAcuerdoAceptar(_u, p, token) {
   var S0 = portalSession(token), pin = String(p.clave || '').replace(/\D/g, '');
+  if (p.marcado === true) return acAvisoCasilla(S0, p.id); // solo avisa: aquí no se firma nada
   var cache = CacheService.getScriptCache(), fk = 'ACF_' + sha256Hex(S0.dni).substr(0, 24), fails = Number(cache.get(fk) || 0);
   if (p.acepta !== true) throw new Error('Debe marcar la casilla de conformidad');
   if (fails >= 5) throw new Error('Demasiados intentos. Espere 15 minutos.');
