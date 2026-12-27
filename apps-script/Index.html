@@ -1881,6 +1881,31 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 function num(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
 function moneyR(n, c) { return (c === 'USD' ? 'US$\u00a0' : 'S/\u00a0') + fmtN(Math.round(Number(n) || 0), 0); }
 /* Equivalente en soles de un monto en dólares (referencial, según el tipo de cambio configurado). */
+/* Campo de monto con opción S/ o US$: el usuario escribe en la moneda que recibe y el campo original queda en la moneda de la operación */
+function monDual(orig, getDest) {
+  if (!orig || orig._mon) return orig && orig._mon;
+  var vis = document.createElement('input'), sel = document.createElement('select'), row = document.createElement('div'), eq = document.createElement('div'), elegido = false, puesto = orig.value;
+  vis.type = 'number'; vis.step = '0.01'; vis.min = orig.min || '0'; vis.inputMode = 'decimal'; vis.value = orig.value; vis.required = orig.required; vis.style.cssText = 'flex:1;min-width:0';
+  sel.innerHTML = '<option value="PEN">S/ Soles</option><option value="USD">US$ Dólares</option>'; sel.style.cssText = 'flex:0 0 130px;width:130px'; sel.setAttribute('aria-label', 'Moneda del monto');
+  row.style.cssText = 'display:flex;gap:6px'; eq.className = 'small muted';
+  orig.required = false; orig.type = 'hidden';
+  orig.parentNode.insertBefore(row, orig); row.appendChild(vis); row.appendChild(sel); row.parentNode.insertBefore(eq, orig);
+  function calc() {
+    var d = getDest(), t = tcVal(), v = vis.value, msg = '';
+    sel.disabled = !d; if (d && !elegido) sel.value = d;
+    if (d && v !== '' && sel.value !== d) {
+      if (t) { v = (Math.round((sel.value === 'PEN' ? num(v) / t : num(v) * t) * 100) / 100).toFixed(2); msg = 'Se registrará ' + money(num(v), d) + ' (T.C. ' + t + ')'; }
+      else { v = ''; msg = 'No hay tipo de cambio configurado: ingrese el monto en ' + (d === 'USD' ? 'dólares' : 'soles') + '.'; }
+    }
+    puesto = v; eq.textContent = msg;
+    if (orig.value !== v) { orig.value = v; orig.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  vis.addEventListener('input', calc);
+  sel.addEventListener('change', function () { elegido = true; calc(); });
+  orig._mon = function () { if (orig.value !== puesto) { vis.value = orig.value; elegido = false; } calc(); }; // si el sistema rellena el monto, se muestra en la moneda de la operación
+  calc();
+  return orig._mon;
+}
 function tcVal() { var t = Number(S.cfg && S.cfg.tc); return t > 0 ? t : 0; }
 function penTxt(n, c) { var t = tcVal(), v = Number(n) || 0; return c === 'USD' && t > 0 && v > 0 ? '≈ S/ ' + fmtN(Math.round(v * t), 0) : ''; }
 function penEq(n, c) { var s = penTxt(n, c); return s ? '<span class="peq" title="Monto referencial en soles con tipo de cambio S/ ' + tcVal() + ' por US$ 1. Puede variar según el tipo de cambio del día.">' + s + '<sup>*</sup></span>' : ''; }
@@ -5006,6 +5031,7 @@ async function lotForm(r) {
     title: r ? 'Editar lote' : 'Nuevo lote', values: r ? Object.assign({}, r, { PRECIO_NEGOCIABLE: r.PRECIO_NEGOCIABLE === 'NO' ? 'NO' : 'SI' }) : { MONEDA: 'PEN', PRECIO_NEGOCIABLE: 'SI' }, fields: [{ k: 'ID_PROYECTO', l: 'Proyecto', type: 'select', opts: po, req: 1, full: 1 }, { k: 'MANZANA', l: 'Manzana' }, { k: 'NUMERO', l: 'Número de lote', req: 1 }, { k: 'CODIGO_LOTE', l: 'Código (opcional)', help: 'Vacío = se genera (MZ-L)' }, { k: 'AREA_M2', l: 'Área (m²)', type: 'number', req: 1 }, { k: 'PRECIO', l: 'Precio al contado', type: 'number', req: 1 }, { k: 'PRECIO_CUOTAS', l: 'Precio financiado / en cuotas (opcional)', type: 'number', help: 'Vacío = solo se muestra el precio al contado' }, { k: 'CUOTA_INICIAL', l: 'Cuota inicial (opcional)', type: 'number', help: 'Monto que se paga al inicio (ej. 30000)' }, { k: 'CUOTAS_MESES', l: 'N.º de cuotas mensuales (opcional)', type: 'number', help: 'Ej. 36 meses (entre 2 y 240)' }, { k: 'finprev', type: 'html', html: '<div class="small muted" data-finprev></div>' }, { k: 'MONEDA', l: 'Moneda', type: 'select', opts: [{ v: 'PEN', l: 'Soles (PEN)' }, { v: 'USD', l: 'Dólares (USD)' }], noEmpty: 1 }, { k: 'ID_VENDEDOR_ASIGNADO', l: 'Vendedor asignado', type: 'select', opts: so }, { k: 'mapinfo', type: 'html', html: '<div class="full small muted">📍 El lote usa automáticamente el mapa de su proyecto.</div>' }, { k: 'PRECIO_NEGOCIABLE', l: 'Precio negociable', type: 'checkbox', full: 1 }, { k: 'DESCRIPCION', l: 'Descripción / características', type: 'textarea', max: 2000, full: 1 }],
     after: function (form) { // vista previa en vivo de la cuota mensual
       var box = form.querySelector('[data-finprev]'), E = form.elements;
+      ['PRECIO', 'PRECIO_CUOTAS', 'CUOTA_INICIAL'].forEach(function (k) { var sync = monDual(E[k], function () { return E.MONEDA.value; }); E.MONEDA.addEventListener('change', sync); });
       function upd() { var t = finTxt(E.PRECIO_CUOTAS.value, E.CUOTA_INICIAL.value, E.CUOTAS_MESES.value, E.MONEDA.value); box.innerHTML = t ? '💳 Plan financiado: <b>' + money(num0(E.PRECIO_CUOTAS.value), E.MONEDA.value) + '</b> = ' + esc(t) : ''; }
       ['PRECIO_CUOTAS', 'CUOTA_INICIAL', 'CUOTAS_MESES', 'MONEDA'].forEach(function (k) { E[k].addEventListener('input', upd); E[k].addEventListener('change', upd); }); upd();
     },
@@ -5043,13 +5069,13 @@ async function opFields(lot, extra) {
 async function sepForm(lot) {
   var key = uuid(), A = isAdmin();
   formModal({ title: 'Registrar separación', submitText: 'Separar lote', fields: await opFields(lot, [{ k: 'IMPORTE_SEPARACION', l: 'Importe de separación (' + lot.MONEDA + ')', type: 'number', req: 1 }, { k: 'dias', l: 'Vigencia (días)', type: 'number', help: 'Vacío = valor por defecto' }, { k: 'CONDICIONES', l: 'Condiciones', type: 'textarea', full: 1 }]),
-    after: function (form) { clientBlock(A, form); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('sepCreate', v); toast('Separación ' + r.CODIGO_SEPARACION + ' registrada. Vigencia hasta ' + fmtDate(r.VIGENCIA), 'ok'); if (CUR) CUR.reload(); } });
+    after: function (form) { clientBlock(A, form); monDual(form.elements.IMPORTE_SEPARACION, function () { return lot.MONEDA; }); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('sepCreate', v); toast('Separación ' + r.CODIGO_SEPARACION + ' registrada. Vigencia hasta ' + fmtDate(r.VIGENCIA), 'ok'); if (CUR) CUR.reload(); } });
 }
 async function saleForm(lot) {
   var key = uuid(), A = isAdmin();
   var lf = num0(lot.PRECIO_CUOTAS) > 0, lv = lf ? { NUMERO_CUOTAS: lot.CUOTAS_MESES || '', MONTO_INICIAL: lot.CUOTA_INICIAL === undefined ? '' : lot.CUOTA_INICIAL } : {};
   formModal({ title: 'Registrar venta', submitText: 'Registrar venta', values: lv, fields: await opFields(lot, [{ k: 'MODALIDAD', l: 'Modalidad', type: 'select', noEmpty: 1, opts: [{ v: 'CONTADO', l: 'Al contado' }, { v: 'CUOTAS', l: 'Por cuotas' }] }, { k: 'NUMERO_CUOTAS', l: 'N.º de cuotas (solo cuotas)', type: 'number' }, { k: 'MONTO_INICIAL', l: 'Pago inicial (solo cuotas)', type: 'number' }, { k: 'aviso', type: 'html', html: '<div class="small muted">' + (lf ? 'Al contado se cobra <b>' + money(lot.PRECIO, lot.MONEDA) + '</b>; en cuotas, el precio financiado <b>' + money(lot.PRECIO_CUOTAS, lot.MONEDA) + '</b>' + (finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA) ? ' (' + esc(finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA)) + ')' : '') + '. ' : 'El precio se toma del lote. ') + 'Los pagos se registran con voucher y solo se acreditan al saldo cuando el administrador los aprueba.</div>' }]),
-    after: function (form) { clientBlock(A, form); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('saleCreate', v); toast('Venta ' + r.CODIGO_VENTA + ' registrada', 'ok'); if (CUR) CUR.reload(); } });
+    after: function (form) { clientBlock(A, form); monDual(form.elements.MONTO_INICIAL, function () { return lot.MONEDA; }); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('saleCreate', v); toast('Venta ' + r.CODIGO_VENTA + ' registrada', 'ok'); if (CUR) CUR.reload(); } });
 }
 /* ---------------------------------------------------------------- vendedores/usuarios */
 PAGES.vendedores = function (box) {
@@ -6242,6 +6268,7 @@ PAGES.registro = async function (box) {
     else h += '<div class="full"><span class="lt" style="font-size:12px;font-weight:600">Resultado</span><div class="rr-ch" data-g="res" style="margin-top:6px">' + RR_RES.map(function (x) { return '<button type="button" data-v="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div></div><label class="f full"><span class="lt">Comentario</span><textarea name="com" maxlength="500" placeholder="Ej.: le interesa un lote en esquina, volver a llamar el lunes"></textarea></label>' +
       '<div class="full"><span class="lt" style="font-size:12px;font-weight:600">Foto (opcional)</span><div class="row" style="margin-top:6px"><button type="button" class="btn" data-pick="fcam">📸 Tomar foto</button><button type="button" class="btn" data-pick="fgal">🖼️ Galería</button><button type="button" class="btn btn-ghost hide" id="rr_fx">Quitar foto</button></div><input type="file" id="rr_fcam" accept="image/*" capture="environment" class="hide"><input type="file" id="rr_fgal" accept="image/*" class="hide"><div id="rr_fprev" style="margin-top:8px"></div><span class="small muted">Ej.: foto del terreno visitado o de un documento. Se guarda en su carpeta privada (Imágenes).</span></div>';
     det.innerHTML = h + '</div>';
+    ['imp', 'ini'].forEach(function (k) { if (F.elements[k]) monDual(F.elements[k], function () { var l = curLot(); return l ? l.MONEDA : ''; }); });
     $$('[data-g=mod] button', det).forEach(function (b) { b.onclick = function () { pick('mod', b.dataset.v); $$('.rr-cu', det).forEach(function (x) { x.classList.toggle('hide', st.mod !== 'CUOTAS'); }); var vt = F.elements.vtipo; if (vt) vt.value = st.mod === 'CUOTAS' ? 'INICIAL' : 'FINAL'; }; });
     $$('[data-g=res] button', det).forEach(function (b) { b.onclick = function () { pick('res', st.res === b.dataset.v ? '' : b.dataset.v); }; });
     if (op) {
@@ -6250,7 +6277,7 @@ PAGES.registro = async function (box) {
         var l = curLot(), i = $('#rr_li', det); i.classList.toggle('hide', !l);
         if (l && num0(l.PRECIO_CUOTAS) > 0 && F.elements.cuotas) { if (!F.elements.cuotas.value && l.CUOTAS_MESES) F.elements.cuotas.value = l.CUOTAS_MESES; if (!F.elements.ini.value && String(l.CUOTA_INICIAL === undefined ? '' : l.CUOTA_INICIAL) !== '') F.elements.ini.value = l.CUOTA_INICIAL; }
         if (l) i.innerHTML = 'Lote <b>' + esc(l.CODIGO_LOTE) + '</b> · ' + fmtN(l.AREA_M2) + ' m² · Precio <b>' + money(l.PRECIO, l.MONEDA) + '</b>' + (num0(l.PRECIO_CUOTAS) > 0 ? ' · Financiado <b>' + money(l.PRECIO_CUOTAS, l.MONEDA) + '</b>' + (finTxt(l.PRECIO_CUOTAS, l.CUOTA_INICIAL, l.CUOTAS_MESES, l.MONEDA) ? ' (' + esc(finTxt(l.PRECIO_CUOTAS, l.CUOTA_INICIAL, l.CUOTAS_MESES, l.MONEDA)) + ')' : '') : '') + (l.ESTADO === 'SEPARADO' ? '<br>Este lote está separado: solo puede venderlo si la separación es suya y de este mismo cliente.' : '');
-        var mo = $('#rr_vmon', pc); if (mo) mo.textContent = l ? l.MONEDA : '';
+        ['imp', 'ini'].forEach(function (k) { if (F.elements[k] && F.elements[k]._mon) F.elements[k]._mon(); });
       });
     } else {
       pickBtns(det);
@@ -6272,7 +6299,7 @@ PAGES.registro = async function (box) {
       '<div class="grid" style="margin-top:10px"><label class="f"><span class="lt">Tipo de pago<span class="rq">*</span></span><select name="vtipo">' + tps.map(function (x) { return '<option value="' + x + '"' + (x === 'FINAL' || x === 'SEPARACION' ? ' selected' : '') + '>' + RR_TP[x] + '</option>'; }).join('') + '</select></label>' +
       '<label class="f"><span class="lt">Banco / caja / app<span class="rq">*</span></span><input name="vbanco" list="rr_bl" maxlength="60" autocomplete="off"><datalist id="rr_bl">' + banks.map(function (b) { return '<option value="' + esc(b) + '">'; }).join('') + '</datalist></label>' +
       '<label class="f"><span class="lt">N.º de operación<span class="rq">*</span></span><input name="vnop" maxlength="40"></label><label class="f"><span class="lt">Fecha de la operación<span class="rq">*</span></span><input name="vfecha" type="date" max="' + today() + '"></label>' +
-      '<label class="f"><span class="lt">Hora</span><input name="vhora" type="time"></label><label class="f"><span class="lt">Importe <span id="rr_vmon"></span><span class="rq">*</span></span><input name="vmonto" type="number" step="0.01" min="0.01" inputmode="decimal"></label>' +
+      '<label class="f"><span class="lt">Hora</span><input name="vhora" type="time"></label><label class="f"><span class="lt">Moneda en que pagó</span><select name="vmoneda"><option value="">La misma del lote</option><option value="PEN">Soles (S/)</option><option value="USD">Dólares (US$)</option></select></label><label class="f"><span class="lt">Importe<span class="rq">*</span></span><input name="vmonto" type="number" step="0.01" min="0.01" inputmode="decimal"></label>' +
       '<label class="f full"><span class="lt">Referencia (opcional)</span><input name="vref" maxlength="100"></label></div></div>';
     $$('[data-g=pago] button', pc).forEach(function (b) { b.onclick = function () { pick('pago', b.dataset.v); $('#rr_pv', pc).classList.toggle('hide', st.pago !== 'SI'); }; });
     pickBtns(pc);
@@ -6289,7 +6316,7 @@ PAGES.registro = async function (box) {
       if (f.type !== 'application/pdf') { var rd = new FileReader(); rd.onload = function () { var im = $('img', pv); if (im) im.src = rd.result; }; rd.readAsDataURL(f); }
       var r = await voucherRead(f, say), c = r.campos || {}, n = 0, l = curLot(); st.v = r;
       [['vbanco', 'banco'], ['vnop', 'numeroOperacion'], ['vfecha', 'fecha'], ['vhora', 'hora'], ['vmonto', 'monto']].forEach(function (p) { if (sugF(el[p[0]], c[p[1]])) n++; });
-      if (c.moneda && l && c.moneda !== l.MONEDA) toast('El OCR detectó ' + c.moneda + ' pero el lote está en ' + l.MONEDA + '. Verifique.', 'err');
+      if ((c.moneda === 'PEN' || c.moneda === 'USD') && el.vmoneda) el.vmoneda.value = c.moneda;
       say((r.nota === 'pdf' ? 'La lectura automática solo funciona con imágenes (JPG, PNG, WEBP). Complete los datos manualmente.' : r.nota === 'fail' ? 'No se pudo leer el comprobante automáticamente. Complete los datos manualmente.' : n ? (c.perfil ? 'Comprobante de ' + c.perfil + ' detectado. ' : '') + 'Datos sugeridos (resaltados): verifíquelos antes de guardar.' : 'No se detectaron datos con claridad. Complete manualmente.') + (r.qr ? ' · QR leído' : ''));
     } catch (x) { st.v = null; pv.innerHTML = ''; say(''); fail(x); }
   }
@@ -6350,7 +6377,7 @@ PAGES.registro = async function (box) {
         st.opOut = out; lockTop();
       }
       if (wantV && !st.vRes) {
-        st.vRes = await api('voucherSubmit', { idempotencyKey: st.vkey, tipoOperacion: t === 'SEPARAR' ? 'SEPARACION' : 'VENTA', idOperacion: t === 'SEPARAR' ? out.ID_SEPARACION : out.ID_VENTA, tipoPago: el.vtipo.value, banco: el.vbanco.value.trim(), numeroOperacion: el.vnop.value.trim(), fecha: el.vfecha.value, hora: el.vhora.value, monto: el.vmonto.value, moneda: lot.MONEDA, referencia: el.vref.value.trim(), qrContenido: st.v.qr, ocrTexto: st.v.ocr, base64: st.v.b64, nombreArchivo: st.v.name });
+        st.vRes = await api('voucherSubmit', { idempotencyKey: st.vkey, tipoOperacion: t === 'SEPARAR' ? 'SEPARACION' : 'VENTA', idOperacion: t === 'SEPARAR' ? out.ID_SEPARACION : out.ID_VENTA, tipoPago: el.vtipo.value, banco: el.vbanco.value.trim(), numeroOperacion: el.vnop.value.trim(), fecha: el.vfecha.value, hora: el.vhora.value, monto: el.vmonto.value, moneda: el.vmoneda.value || lot.MONEDA, tipoCambio: el.vmoneda.value && el.vmoneda.value !== lot.MONEDA ? tcVal() : '', referencia: el.vref.value.trim(), qrContenido: st.v.qr, ocrTexto: st.v.ocr, base64: st.v.b64, nombreArchivo: st.v.name });
       }
       if (!op) {
         var lbl = RR_TIPOS.filter(function (x) { return x[0] === t; })[0][1];
