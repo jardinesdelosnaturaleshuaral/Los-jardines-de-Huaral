@@ -667,7 +667,8 @@ label.chk{background:var(--soft);padding:9px 12px;border-radius:12px;font-size:1
 .pdfv canvas{width:100%;height:auto;display:block;background:#fff;border-radius:4px;box-shadow:0 2px 10px rgba(31,35,71,.15)}
 /* Firma de acuerdos: en pantallas pequeñas el PDF se acorta para que se vea que debajo se acepta y firma */
 .md-firma [data-firma]{scroll-margin:90px 0}
-@media(max-width:700px),(max-height:700px){.md-firma .pdfv{max-height:38vh;max-height:38dvh;padding:8px}.md-firma .md-b{padding-left:10px;padding-right:10px}.md-firma [data-firma] h3{font-size:22px}.md-firma [data-firma] p{font-size:15px}.md-firma [data-firma] label{font-size:17px!important}.md-firma [data-firma] [data-ok]{width:32px!important;height:32px!important}.md-firma [data-firma] [data-pin]{font-size:28px!important;min-height:60px}.md-firma [data-firma] .btn{min-height:56px!important;font-size:17px!important}.md-firma .md-f .btn{padding-left:10px;padding-right:10px}}
+@media(max-width:700px){.md-firma .pdfv{max-height:38vh;max-height:38dvh;padding:8px}.md-firma .md-b{padding-left:10px;padding-right:10px}.md-firma [data-firma] h3{font-size:22px}.md-firma [data-firma] p{font-size:15px}.md-firma [data-firma] label{font-size:17px!important}.md-firma [data-firma] [data-ok]{width:32px!important;height:32px!important}.md-firma [data-firma] [data-pin]{font-size:28px!important;min-height:60px}.md-firma [data-firma] .btn{min-height:56px!important;font-size:17px!important}.md-firma .md-f .btn{padding-left:10px;padding-right:10px}}
+@media(min-width:701px){.md.md-firma{max-width:580px}.md-firma .pdfv{max-height:44vh}.md-firma [data-firma]{padding:12px!important;margin-top:10px!important}.md-firma [data-firma] h3{font-size:16px}.md-firma [data-firma] p{font-size:12px;margin-bottom:6px!important}.md-firma [data-firma] label{font-size:13px!important;margin-top:6px!important}.md-firma [data-firma] [data-ok]{width:18px!important;height:18px!important}.md-firma [data-firma] [data-pin]{font-size:18px!important;padding:6px!important}.md-firma [data-firma] .btn{min-height:36px!important;font-size:13px!important;margin-top:8px!important}}
 .cp-body{background:var(--bg)}.cp{min-height:100vh}.cp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
 .cp-brand{display:flex;align-items:center;gap:10px}.cp-brand img{height:38px;width:auto;border-radius:8px}.cp-m{max-width:720px;margin:0 auto;padding:16px 12px 40px;display:grid;gap:14px}.cp-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
 .cp-card{padding:18px}.cp-tabs{display:flex;gap:6px}.cp-tabs .tab{flex:1;justify-content:center;text-align:center}
@@ -5358,7 +5359,7 @@ function renderPortalLogin(msg) {
     e.preventDefault(); var er = $('.err', f), b = $('button[type=submit]', f), bt = b.innerHTML; er.textContent = ''; b.disabled = true;
     b.innerHTML = '<span class="cp-spin" aria-hidden="true"></span>Verificando…'; b.classList.add('is-busy');
     try {
-      var r = await api('portalLogin', { dni: f.dni.value, clave: f.clave.value }); store('ctk', r.token); S.token = r.token; S.portal = { nombre: r.nombre }; S.pclave = f.clave.value; // solo en memoria, para mostrarla al firmar
+      var r = await api('portalLogin', { dni: f.dni.value, clave: f.clave.value }); store('ctk', r.token); S.token = r.token; S.portal = { nombre: r.nombre }; store('cpk', f.clave.value); // se guarda en este equipo para mostrarla al firmar
      
       cpLoader('Hola, ' + String(r.nombre || '').split(' ')[0] + ' · preparando tu portal'); // pantalla de carga con el logo mientras llegan los datos
       try { await portalLoad(true); } finally { cpLoaderEnd(); }
@@ -5366,8 +5367,8 @@ function renderPortalLogin(msg) {
     catch (x) { er.textContent = x.message; } finally { if (document.body.contains(b)) { b.disabled = false; b.innerHTML = bt; b.classList.remove('is-busy'); } }
   };
 }
-async function portalRestore() { S.token = store('ctk') || ''; S.portal = { nombre: '' }; try { await portalLoad(true); return true; } catch (e) { S.token = ''; S.portal = null; store('ctk', null); return false; } }
-ACT.cplogout = async function () { try { await api('portalLogout', {}, true); } catch (e) {} store('ctk', null); S.token = ''; S.portal = null; S.pclave = ''; renderPortalLogin(); };
+async function portalRestore() { S.token = store('ctk') || ''; S.portal = { nombre: '' }; try { await portalLoad(true); return true; } catch (e) { S.token = ''; S.portal = null; store('ctk', null); store('cpk', null); return false; } }
+ACT.cplogout = async function () { try { await api('portalLogout', {}, true); } catch (e) {} store('ctk', null); S.token = ''; S.portal = null; store('cpk', null); renderPortalLogin(); };
 var CP_TIPO = { SEPARACION: 'Separación', INICIAL: 'Cuota inicial', CUOTA: 'Cuota', FINAL: 'Pago final', PARCIAL: 'Abono' };
 var CP_EST = { PAGADA: ['ok', '✔ Pagada'], PENDIENTE: ['muted', 'Pendiente'], VENCIDA: ['danger', '⚠ Vencida'], PARCIAL: ['warn', 'Pago parcial'] };
 function cpDate(s) { if (!s) return ''; try { return fechaCorta(s); } catch (e) { return s; } }
@@ -5600,7 +5601,7 @@ async function acVer(action, a, final, onAccept, previo, onPublicar) {
     var firmar = onAccept ? '<div data-firma style="border:2px solid #1f9d55;border-radius:16px;padding:16px;margin-top:16px"><h3 style="margin:0 0 4px">¿Estás de acuerdo?</h3><p class="muted" style="margin:0 0 12px">Si algo no está claro o no estás conforme, cierra esta ventana y consulta a tu asesor.</p>' +
       '<label style="display:flex;gap:12px;align-items:center;font-size:16px;font-weight:600;cursor:pointer"><input type="checkbox" data-ok style="width:26px;height:26px;flex:none"> Leí todo el documento y estoy de acuerdo</label>' +
       '<label style="display:block;margin:16px 0 6px;font-weight:600">Tu clave de 6 números (la misma con la que entraste)</label>' +
-      (S.pclave ? '<div style="text-align:center;font-size:17px;margin-bottom:8px">Tu clave es: <b style="font-size:28px;letter-spacing:5px">' + esc(S.pclave) + '</b></div>' : '<p class="muted" style="margin:0 0 8px">Para ver aquí tu clave, cierra sesión y vuelve a entrar.</p>') +
+      (store('cpk') ? '<div style="text-align:center;font-size:17px;margin-bottom:8px">Tu clave es: <b style="font-size:28px;letter-spacing:5px">' + esc(store('cpk')) + '</b></div>' : '<p class="muted" style="margin:0 0 8px">Para ver aquí tu clave, cierra sesión y vuelve a entrar.</p>') +
       '<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin placeholder="••••••" style="width:100%;font-size:24px;letter-spacing:8px;text-align:center;padding:12px">' +
       '<button type="button" class="btn" data-ver style="width:100%;justify-content:center;margin-top:8px">👁 Mostrar mi clave</button>' +
       '<button class="btn btn-primary" data-si style="width:100%;justify-content:center;min-height:54px;font-size:17px;margin-top:14px">✔ Acepto y firmo</button></div>' : '';
