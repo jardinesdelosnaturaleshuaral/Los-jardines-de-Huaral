@@ -1997,11 +1997,69 @@ function apiClientDelete(user, p) {
     return true;
   });
 }
+// Borra TODO el historial de una separación o venta que ya no está vigente. El cliente y su expediente NO se tocan.
+function purgeHistory(user, tipo, p) {
+  if (user.ROL !== 'ADMIN') throw new Error('Solo el administrador puede borrar historial');
+  if (str(p.confirmacion, 20).toUpperCase() !== 'ELIMINAR') throw new Error('Escriba ELIMINAR para confirmar');
+  var id = reqStr(p.id, 'Registro', 40);
+  return withLock(function () {
+    var seps = [], sales = [];
+    if (tipo === 'SEPARACION') {
+      var s = findOne('SEPARACIONES', 'ID_SEPARACION', id); if (!s) throw new Error('Separación no encontrada');
+      if (s.ESTADO === 'PENDIENTE' || s.ESTADO === 'CONFIRMADA') throw new Error('La separación está activa. Primero anúlela.');
+      seps = [s]; sales = filterBy('VENTAS', 'ID_SEPARACION', id);
+    } else {
+      var v = findOne('VENTAS', 'ID_VENTA', id); if (!v) throw new Error('Venta no encontrada');
+      sales = [v];
+      if (v.ID_SEPARACION) {
+        seps = filterBy('SEPARACIONES', 'ID_SEPARACION', v.ID_SEPARACION).filter(function (x) { return x.ESTADO !== 'PENDIENTE' && x.ESTADO !== 'CONFIRMADA'; });
+        sales = sales.concat(filterBy('VENTAS', 'ID_SEPARACION', v.ID_SEPARACION).filter(function (x) { return x.ID_VENTA !== id; }));
+      }
+    }
+    if (sales.some(function (v) { return v.ESTADO_VENTA !== 'ANULADA'; })) throw new Error('Hay una venta vigente. Primero anúlela en el menú Ventas.');
+    var sid = {}, vid = {}, lotIds = {};
+    seps.forEach(function (s) { sid[s.ID_SEPARACION] = 1; lotIds[s.ID_LOTE] = 1; });
+    sales.forEach(function (v) { vid[v.ID_VENTA] = 1; lotIds[v.ID_LOTE] = 1; });
+    var coms = readAll('COMISIONES').filter(function (c) { return vid[c.ID_VENTA]; });
+    if (coms.some(function (c) { return c.ESTADO === 'PAGADA' || c.ID_LIQUIDACION; })) throw new Error('La comisión de esta venta ya fue liquidada o pagada: se conserva el historial.');
+    var pays = readAll('PAGOS').filter(function (g) { return g.ID_VENTA ? vid[g.ID_VENTA] : sid[g.ID_SEPARACION]; });
+    var pid = {}; pays.forEach(function (g) { pid[g.ID_PAGO] = 1; });
+    var comps = readAll('COMPROBANTES').filter(function (c) { return pid[c.ID_PAGO]; });
+    var ctrs = readAll('CONTRATOS').filter(function (k) { return vid[k.ID_VENTA]; });
+    // Un voucher compartido con otra operación se conserva en Drive
+    var enUso = {}; readAll('PAGOS').forEach(function (g) { if (!pid[g.ID_PAGO] && g.ARCHIVO_VOUCHER) enUso[g.ARCHIVO_VOUCHER] = 1; });
+    var archivos = comps.map(function (c) { return c.ID_ARCHIVO_DRIVE; }).concat(pays.map(function (g) { return g.ARCHIVO_VOUCHER; })).filter(function (f) { return f && !enUso[f]; })
+      .concat(ctrs.map(function (k) { return k.ID_ARCHIVO_DRIVE; }));
+    var acts = readAll('ACTIVIDADES_VENDEDORES').filter(function (a) { return sid[a.ID_OPERACION] || vid[a.ID_OPERACION]; });
+    var detalle = { separaciones: seps.map(function (s) { return s.CODIGO_SEPARACION; }), ventas: sales.map(function (v) { return v.CODIGO_VENTA; }),
+      pagos: pays.map(function (g) { return g.BANCO + ' ' + g.NUMERO_OPERACION + ' ' + money(g.MONTO, g.MONEDA) + ' ' + g.ESTADO_VALIDACION; }), motivo: str(p.motivo, 300) };
+    function ids(rows, f) { return rows.map(function (r) { return r[f]; }); }
+    audit(user, 'HISTORIAL_ELIMINAR', tipo, id, detalle);
+    deleteRows('COMPROBANTES', 'ID_COMPROBANTE', ids(comps, 'ID_COMPROBANTE'));
+    deleteRows('PAGOS', 'ID_PAGO', ids(pays, 'ID_PAGO'));
+    deleteRows('COMISIONES', 'ID_COMISION', ids(coms, 'ID_COMISION'));
+    deleteRows('CONTRATOS', 'ID_CONTRATO', ids(ctrs, 'ID_CONTRATO'));
+    deleteRows('VENTAS', 'ID_VENTA', ids(sales, 'ID_VENTA'));
+    deleteRows('SEPARACIONES', 'ID_SEPARACION', ids(seps, 'ID_SEPARACION'));
+    deleteRows('ACTIVIDADES_VENDEDORES', 'ID_ACTIVIDAD', ids(acts, 'ID_ACTIVIDAD'));
+    archivos.forEach(trashDriveFile);
+    Object.keys(lotIds).forEach(function (lid) {
+      var l = findOne('LOTES', 'ID_LOTE', lid); if (!l || (l.ESTADO !== 'SEPARADO' && l.ESTADO !== 'VENDIDO')) return;
+      var ocupado = readAll('SEPARACIONES').some(function (s) { return s.ID_LOTE === lid && s.ESTADO === 'CONFIRMADA'; }) || readAll('VENTAS').some(function (v) { return v.ID_LOTE === lid && v.ESTADO_VENTA !== 'ANULADA'; });
+      if (!ocupado) updateObj('LOTES', 'ID_LOTE', lid, { ESTADO: 'DISPONIBLE', FECHA_ESTADO: nowStr() });
+    });
+    return true;
+  });
+}
 function apiSepDelete(user, p) {
+  if (p.historial) return purgeHistory(user, 'SEPARACION', p);
   var id = reqStr(p.id, 'Separación', 40);
   return withLock(function () {
     var s = findOne('SEPARACIONES', 'ID_SEPARACION', id); if (!s) throw new Error('Separación no encontrada');
-    if (s.ESTADO !== 'ANULADA' && s.ESTADO !== 'VENCIDA') throw new Error('Solo se eliminan separaciones ANULADAS o VENCIDAS. Primero anúlela.');
+    // Una separación convertida cuya venta se anuló y eliminó también se puede borrar
+    var huerfana = s.ESTADO === 'CONVERTIDA' && !readAll('VENTAS').some(function (v) { return v.ID_SEPARACION === id && v.ESTADO_VENTA !== 'ANULADA'; });
+    if (s.ESTADO !== 'ANULADA' && s.ESTADO !== 'VENCIDA' && !huerfana) throw new Error('Solo se eliminan separaciones ANULADAS o VENCIDAS. Primero anúlela.');
+    if (huerfana && usedIn('VENTAS', 'ID_SEPARACION', id)) throw new Error('Primero elimine la venta anulada: menú Ventas → filtro ANULADA → Eliminar.');
     if (usedIn('PAGOS', 'ID_SEPARACION', id) || usedIn('VENTAS', 'ID_SEPARACION', id)) throw new Error('La separación tiene pagos o una venta asociada; no se puede eliminar.');
     deleteRows('SEPARACIONES', 'ID_SEPARACION', [id]);
     audit(user, 'SEPARACION_ELIMINAR', 'SEPARACION', id, s.CODIGO_SEPARACION);
@@ -2009,6 +2067,7 @@ function apiSepDelete(user, p) {
   });
 }
 function apiSaleDelete(user, p) {
+  if (p.historial) return purgeHistory(user, 'VENTA', p);
   var id = reqStr(p.id, 'Venta', 40);
   return withLock(function () {
     var v = findOne('VENTAS', 'ID_VENTA', id); if (!v) throw new Error('Venta no encontrada');
