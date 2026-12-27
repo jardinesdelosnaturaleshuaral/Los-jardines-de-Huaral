@@ -670,6 +670,7 @@ label.chk{background:var(--soft);padding:9px 12px;border-radius:12px;font-size:1
 .ac-clave{display:flex;flex-wrap:wrap;white-space:nowrap;align-items:center;gap:4px 10px;margin-top:12px;padding:10px 14px;border-radius:12px;background:rgba(31,157,85,.09);font-size:13px}.ac-clave b{font-size:18px;letter-spacing:4px}.ac-clave em{margin-left:auto;font-style:normal;font-weight:700;color:#15803d;font-size:12px}
 @media(max-width:700px){.md-firma .pdfv{max-height:38vh;max-height:38dvh;padding:8px}.md-firma .md-b{padding-left:10px;padding-right:10px}.md-firma [data-firma] h3{font-size:22px}.md-firma [data-firma] p{font-size:15px}.md-firma [data-firma] label{font-size:17px!important}.md-firma [data-firma] [data-ok]{width:32px!important;height:32px!important}.md-firma [data-firma] [data-pin]{font-size:28px!important;min-height:60px}.md-firma [data-firma] .btn{min-height:56px!important;font-size:17px!important}.md-firma .md-f .btn{padding-left:10px;padding-right:10px}}
 @media(min-width:701px){.md.md-firma{max-width:1100px}.md-firma .pdfv{max-height:44vh}.md-firma [data-firma]{padding:12px!important;margin-top:10px!important}.md-firma [data-firma] h3{font-size:16px}.md-firma [data-firma] p{font-size:12px;margin-bottom:6px!important}.md-firma [data-firma] label{font-size:13px!important;margin-top:6px!important}.md-firma [data-firma] [data-ok]{width:18px!important;height:18px!important}.md-firma [data-firma] [data-pin]{font-size:18px!important;padding:6px!important}.md-firma [data-firma] .btn{min-height:36px!important;font-size:13px!important;margin-top:8px!important}}
+.cp-solodev .kpis,.cp-solodev .cp-hi p,.cp-solodev [data-act="cpnav"][data-r="lotes"],.cp-solodev.cp-sindocs [data-act="cpnav"][data-r="docs"]{display:none!important}
 .cp-body{background:var(--bg)}.cp{min-height:100vh}.cp-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
 .cp-brand{display:flex;align-items:center;gap:10px}.cp-brand img{height:38px;width:auto;border-radius:8px}.cp-m{max-width:720px;margin:0 auto;padding:16px 12px 40px;display:grid;gap:14px}.cp-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
 .cp-card{padding:18px}.cp-tabs{display:flex;gap:6px}.cp-tabs .tab{flex:1;justify-content:center;text-align:center}
@@ -5604,14 +5605,13 @@ async function acVer(action, a, final, onAccept, previo, onPublicar) {
       (store('cpk') ? '<div class="ac-clave"><span>🔒 Tu clave</span><b>' + esc(store('cpk')) + '</b><em>✓ Completada</em></div>' : '<label style="display:block;margin:16px 0 6px;font-weight:600">Tu clave de 6 números (la misma con la que entraste)</label>') +
       '<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin placeholder="••••••"' + (store('cpk') ? ' hidden' : '') + ' style="width:100%;font-size:24px;letter-spacing:8px;text-align:center;padding:12px">' +
       '<button class="btn btn-primary" data-si style="display:none;width:100%;justify-content:center;min-height:54px;font-size:17px;margin-top:14px">✔ Acepto y firmo</button></div>' : '';
-    var m = modal({ title: a.titulo, size: 'w', cls: onAccept ? 'md-firma' : '', body: (onAccept ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button type="button" class="btn btn-sm" data-dl>⬇ Descargar PDF</button></div>' : '') + '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: (onAccept ? '' : '<button class="btn" data-dl>⬇ Descargar PDF</button>') + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') + (onAccept ? '<button class="btn btn-primary" data-ir>👇 Ir a la casilla</button>' : '') });
+    var m = modal({ title: a.titulo, size: 'w', cls: onAccept ? 'md-firma' : '', body: (onAccept ? '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button type="button" class="btn btn-sm" data-dl>⬇ Descargar PDF</button></div>' : '') + '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: (onAccept ? '' : '<button class="btn" data-dl>⬇ Descargar PDF</button>') + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') });
     if (onPublicar) $('[data-pub]', m.el).onclick = async function () { this.disabled = true; try { await onPublicar(); m.close(); } catch (e) { fail(e); this.disabled = false; } };
     $('[data-dl]', m.el).onclick = function () { downloadB64(f.nombre, f.base64, 'application/pdf'); };
     renderPdf($('.pdfv', m.el), arr).catch(function () {});
-    if (onAccept) $('[data-ir]', m.el).onclick = function () { $('[data-firma]', m.el).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     if (onAccept) $('[data-pin]', m.el).value = store('cpk') || '';
     // «Acepto y firmo» aparece recién cuando el cliente marca la casilla
-    if (onAccept) $('[data-ok]', m.el).onchange = function () { var si = $('[data-si]', m.el); si.style.display = this.checked ? '' : 'none'; $('[data-ir]', m.el).style.display = this.checked ? 'none' : ''; if (this.checked) si.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+    if (onAccept) $('[data-ok]', m.el).onchange = function () { var si = $('[data-si]', m.el); si.style.display = this.checked ? '' : 'none'; if (this.checked) si.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
     if (onAccept) $('[data-si]', m.el).onclick = async function () {
       var btn = this; btn.disabled = true;
       try {
@@ -5636,6 +5636,12 @@ async function cpAcuerdos() {
   var host = $('#cp-acu'); if (!host) return;
   try {
     var r = await api('portalAcuerdos', {}, true); if (!r.length) return;
+    // Cliente sin lotes que solo viene por su devolución: se muestra únicamente la devolución
+    var d = S.portal && S.portal.d, shell = $('#shell');
+    if (shell && d && !d.items.length && r.some(acEsDevolucion)) {
+      r = r.filter(acEsDevolucion); shell.classList.add('cp-solodev'); shell.classList.toggle('cp-sindocs', !d.documentos.length);
+      if (S.cpsec === 'lotes' || (S.cpsec === 'docs' && !d.documentos.length)) cpGo('inicio');
+    }
     var css = '<style>.acx{border:2px solid rgba(128,128,128,.25);border-radius:16px;padding:16px;margin-top:12px}.acx.pend{border-color:#1f9d55;background:rgba(31,157,85,.07)}.acx h4{margin:8px 0;font-size:18px}.acx .btn{width:100%;justify-content:center;min-height:52px;font-size:16px;margin-top:10px}.acx-tag{display:inline-block;border-radius:99px;padding:4px 12px;font-weight:700;font-size:13px;background:rgba(128,128,128,.18)}.acx-pasos{margin:10px 0;padding-left:20px;line-height:1.9}.acx-t{font-weight:700;font-size:16px}</style>';
     var tags = { PENDIENTE: '🟡 Falta tu respuesta', ACEPTADO: '✅ Aceptado', VENCIDO: '⛔ Plazo vencido' };
     host.innerHTML = css + '<section class="card cp-card"><h3>✍️ Mis acuerdos</h3>' + r.map(function (a, i) {
