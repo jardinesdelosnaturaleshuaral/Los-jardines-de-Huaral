@@ -5614,7 +5614,7 @@ async function acVer(action, a, final, onAccept, previo, onPublicar) {
     renderPdf($('.pdfv', m.el), arr).catch(function () {});
     if (onAccept) $('[data-pin]', m.el).value = store('cpk') || '';
     // «Acepto y firmo» aparece recién cuando el cliente marca la casilla
-    if (onAccept) $('[data-ok]', m.el).onchange = function () { var si = $('[data-si]', m.el); si.style.display = this.checked ? '' : 'none'; $('[data-pista]', m.el).hidden = this.checked; if (this.checked) api('portalAcuerdoAceptar', { id: a.id, marcado: true }, true).catch(function () {}); /* aviso previo al administrador */ if (this.checked) si.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+    if (onAccept) $('[data-ok]', m.el).onchange = function () { var si = $('[data-si]', m.el); si.style.display = this.checked ? '' : 'none'; $('[data-pista]', m.el).hidden = this.checked; if (this.checked && !this.dataset.avisado && (this.dataset.avisado = '1')) api('portalAcuerdoAceptar', { id: a.id, marcado: true }, true).catch(function () {}); /* aviso previo al administrador */ if (this.checked) si.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
     if (onAccept) $('[data-si]', m.el).onclick = async function () {
       var btn = this; btn.disabled = true;
       try {
