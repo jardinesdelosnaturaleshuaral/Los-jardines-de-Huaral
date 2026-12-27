@@ -5077,8 +5077,8 @@ async function sepForm(lot) {
 async function saleForm(lot, pre) {
   var key = uuid(), A = isAdmin();
   var lf = num0(lot.PRECIO_CUOTAS) > 0, lv = lf ? { NUMERO_CUOTAS: lot.CUOTAS_MESES || '', MONTO_INICIAL: lot.CUOTA_INICIAL === undefined ? '' : lot.CUOTA_INICIAL } : {};
-  if (pre) { lv.ID_VENDEDOR = pre.ID_VENDEDOR; lv.ID_CLIENTE = pre.ID_CLIENTE; }
-  formModal({ title: 'Registrar venta', submitText: 'Registrar venta', values: lv, fields: await opFields(lot, [{ k: 'MODALIDAD', l: 'Modalidad', type: 'select', noEmpty: 1, opts: [{ v: 'CONTADO', l: 'Al contado' }, { v: 'CUOTAS', l: 'Por cuotas' }] }, { k: 'NUMERO_CUOTAS', l: 'N.º de cuotas (solo cuotas)', type: 'number' }, { k: 'MONTO_INICIAL', l: 'Pago inicial (solo cuotas)', type: 'number' }, { k: 'aviso', type: 'html', html: '<div class="small muted">' + (lf ? 'Al contado se cobra <b>' + money(lot.PRECIO, lot.MONEDA) + '</b>; en cuotas, el precio financiado <b>' + money(lot.PRECIO_CUOTAS, lot.MONEDA) + '</b>' + (finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA) ? ' (' + esc(finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA)) + ')' : '') + '. ' : 'El precio se toma del lote. ') + 'Los pagos se registran con voucher y solo se acreditan al saldo cuando el administrador los aprueba.</div>' }]),
+  if (pre) { lv.ID_VENDEDOR = pre.ID_VENDEDOR; lv.ID_CLIENTE = pre.ID_CLIENTE; if (pre.PAGADO > 0) lv.MONTO_INICIAL = Math.max(num0(lv.MONTO_INICIAL), pre.PAGADO); } // lo ya pagado en la separación aparece como inicial
+  formModal({ title: 'Registrar venta', submitText: 'Registrar venta', values: lv, fields: await opFields(lot, [{ k: 'MODALIDAD', l: 'Modalidad', type: 'select', noEmpty: 1, opts: [{ v: 'CONTADO', l: 'Al contado' }, { v: 'CUOTAS', l: 'Por cuotas' }] }, { k: 'NUMERO_CUOTAS', l: 'N.º de cuotas (solo cuotas)', type: 'number' }, { k: 'MONTO_INICIAL', l: 'Pago inicial (solo cuotas)', type: 'number' }, { k: 'aviso', type: 'html', html: (pre && pre.PAGADO > 0 ? '<div class="card small"><b class="okc">✔ Ya pagó ' + money(pre.PAGADO, lot.MONEDA) + ' al separar.</b> Se descuenta solo: no lo cobre de nuevo.</div>' : '') + '<div class="small muted">' + (lf ? 'Al contado se cobra <b>' + money(lot.PRECIO, lot.MONEDA) + '</b>; en cuotas, el precio financiado <b>' + money(lot.PRECIO_CUOTAS, lot.MONEDA) + '</b>' + (finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA) ? ' (' + esc(finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA)) + ')' : '') + '. ' : 'El precio se toma del lote. ') + 'Los pagos se registran con voucher y solo se acreditan al saldo cuando el administrador los aprueba.</div>' }]),
     after: function (form) { clientBlock(A, form); monDual(form.elements.MONTO_INICIAL, function () { return lot.MONEDA; }); if (pre && A) clientOpts(pre.ID_VENDEDOR).then(function (o) { setOpts(form, 'ID_CLIENTE', o, pre.ID_CLIENTE); }).catch(fail); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('saleCreate', v); toast('Venta ' + r.CODIGO_VENTA + ' registrada', 'ok'); if (CUR) CUR.reload(); } });
 }
 /* ---------------------------------------------------------------- vendedores/usuarios */
@@ -5179,7 +5179,7 @@ async function sepToSale(r) {
   var x = await api('lotsList', { idProyecto: r.ID_PROYECTO, q: r.LOTE, size: 200 });
   var lot = x.rows.filter(function (l) { return l.ID_LOTE === r.ID_LOTE; })[0];
   if (!lot) throw new Error('No se encontró el lote de esta separación');
-  await saleForm(lot, { ID_VENDEDOR: r.ID_VENDEDOR, ID_CLIENTE: r.ID_CLIENTE });
+  await saleForm(lot, { ID_VENDEDOR: r.ID_VENDEDOR, ID_CLIENTE: r.ID_CLIENTE, PAGADO: num(r.PAGADO) });
 }
 /* ---------------------------------------------------------------- ventas */
 PAGES.ventas = function (box) {
