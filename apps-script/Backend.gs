@@ -964,7 +964,16 @@ function apiSepList(user, p) {
   var cm = mapBy('CLIENTES', 'ID_CLIENTE'), lm = mapBy('LOTES', 'ID_LOTE'), pm = mapBy('PROYECTOS', 'ID_PROYECTO'), sm = sellersMap();
   rows = rows.filter(function (s) { if (!p.q) return true; var t = (s.CODIGO_SEPARACION + ' ' + (cm[s.ID_CLIENTE] ? cm[s.ID_CLIENTE].NOMBRE_COMPLETO : '') + ' ' + (lm[s.ID_LOTE] ? lm[s.ID_LOTE].CODIGO_LOTE : '')).toLowerCase(); return t.indexOf(String(p.q).toLowerCase()) >= 0; });
   var r = pageOf(sortDesc(rows.slice(), 'FECHA'), p);
-  r.rows = r.rows.map(function (s) { var o = stripRow(s); o.CLIENTE = cm[s.ID_CLIENTE] ? cm[s.ID_CLIENTE].NOMBRE_COMPLETO : ''; o.LOTE = lm[s.ID_LOTE] ? lm[s.ID_LOTE].CODIGO_LOTE : ''; o.PROYECTO = pm[s.ID_PROYECTO] ? pm[s.ID_PROYECTO].NOMBRE : ''; o.VENDEDOR = sm[s.ID_VENDEDOR] || ''; return o; });
+  // Cuánto se ha pagado de cada separación (aprobado y en revisión) y en qué venta terminó
+  var pagos = {}, ventas = {};
+  readAll('PAGOS').forEach(function (g) {
+    if (!g.ID_SEPARACION) return;
+    var x = pagos[g.ID_SEPARACION] || (pagos[g.ID_SEPARACION] = { ok: 0, rev: 0 });
+    if (g.ESTADO_VALIDACION === 'APROBADO') x.ok = round2(x.ok + num(g.MONTO));
+    else if (['PENDIENTE DE VALIDACIÓN', 'DUPLICADO POTENCIAL', 'OBSERVADO'].indexOf(g.ESTADO_VALIDACION) >= 0) x.rev = round2(x.rev + num(g.MONTO));
+  });
+  readAll('VENTAS').forEach(function (v) { if (v.ID_SEPARACION && v.ESTADO_VENTA !== 'ANULADA') ventas[v.ID_SEPARACION] = v.CODIGO_VENTA; });
+  r.rows = r.rows.map(function (s) { var o = stripRow(s); var pg = pagos[s.ID_SEPARACION] || { ok: 0, rev: 0 }; o.PAGADO = pg.ok; o.EN_REVISION = pg.rev; o.CODIGO_VENTA = ventas[s.ID_SEPARACION] || ''; o.CLIENTE = cm[s.ID_CLIENTE] ? cm[s.ID_CLIENTE].NOMBRE_COMPLETO : ''; o.LOTE = lm[s.ID_LOTE] ? lm[s.ID_LOTE].CODIGO_LOTE : ''; o.PROYECTO = pm[s.ID_PROYECTO] ? pm[s.ID_PROYECTO].NOMBRE : ''; o.VENDEDOR = sm[s.ID_VENDEDOR] || ''; return o; });
   return r;
 }
 function expireSeparationsJob() {
@@ -1572,6 +1581,8 @@ function apiDashboard(user, p) {
       pagosEstado: ['APROBADO', EST_PEND, EST_DUP, 'OBSERVADO', 'RECHAZADO'].map(function (s) { return { estado: s, n: pays.filter(function (g) { return g.ESTADO_VALIDACION === s; }).length }; })
     }
   };
+  var conVenta = {}; sales.forEach(function (v) { conVenta[v.ID_LOTE] = 1; });
+  out.lotesPagando = lots.filter(function (l) { return l.ESTADO === 'SEPARADO' && conVenta[l.ID_LOTE]; }).length; // vendidos que aún tienen saldo
   out.fin = dashFinance(user, sales, pays); // resumen exacto: capital vendido, cobrado y por cobrar (contado / cuotas)
   if (isA) {
     var users = readAll('USUARIOS'), sm = sellersMap();
