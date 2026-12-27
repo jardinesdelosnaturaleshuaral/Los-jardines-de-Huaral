@@ -990,6 +990,26 @@ function expireSeparationsJob() {
 }
 
 // ================================================================= ventas
+function pagadoSeparacion(id) {
+  var t = 0; readAll('PAGOS').forEach(function (g) { if (g.ID_SEPARACION === id && g.ESTADO_VALIDACION === 'APROBADO') t += num(g.MONTO); });
+  return round2(t);
+}
+/** REVISIÓN (no modifica nada): ejecutar desde el editor de Apps Script y mirar el registro de ejecución. */
+function revisarVentas() {
+  var cli = mapBy('CLIENTES', 'ID_CLIENTE'), pays = readAll('PAGOS'), n = 0, total = 0;
+  readAll('VENTAS').forEach(function (v) {
+    if (v.ESTADO_VENTA === 'ANULADA') return;
+    total++;
+    var quien = v.CODIGO_VENTA + ' · ' + (cli[v.ID_CLIENTE] ? cli[v.ID_CLIENTE].NOMBRE_COMPLETO : v.ID_CLIENTE);
+    var pagado = 0; pays.forEach(function (g) { if (g.ESTADO_VALIDACION === 'APROBADO' && (g.ID_VENTA === v.ID_VENTA || (!g.ID_VENTA && v.ID_SEPARACION && g.ID_SEPARACION === v.ID_SEPARACION))) pagado += num(g.MONTO); });
+    pagado = round2(pagado);
+    var saldo = round2(Math.max(num(v.PRECIO_TOTAL) - pagado, 0));
+    if (Math.abs(pagado - num(v.TOTAL_PAGADO_APROBADO)) > 0.01 || Math.abs(saldo - num(v.SALDO_PENDIENTE)) > 0.01) { n++; Logger.log('SALDO NO CUADRA ' + quien + ': pagado real ' + money(pagado, v.MONEDA) + ', registrado ' + money(v.TOTAL_PAGADO_APROBADO, v.MONEDA)); }
+    var ya = v.ID_SEPARACION ? pagadoSeparacion(v.ID_SEPARACION) : 0;
+    if (v.MODALIDAD === 'CUOTAS' && ya > num(v.MONTO_INICIAL) + 0.01) { n++; Logger.log('INICIAL MENOR A LO SEPARADO ' + quien + ': inicial ' + money(v.MONTO_INICIAL, v.MONEDA) + ', pagó al separar ' + money(ya, v.MONEDA)); }
+  });
+  Logger.log('Ventas revisadas: ' + total + ' · observaciones: ' + n);
+}
 function apiSaleCreate(user, p) {
   return idempotent(p.idempotencyKey, function () {
     var sellerId = user.ROL === 'ADMIN' ? reqStr(p.ID_VENDEDOR, 'Vendedor') : user.ID_USUARIO;
@@ -1011,6 +1031,8 @@ function apiSaleCreate(user, p) {
       sep = readAll('SEPARACIONES').filter(function (s) { return s.ID_LOTE === lot.ID_LOTE && s.ESTADO === 'CONFIRMADA'; })[0];
       if (!sep || sep.ID_VENDEDOR !== sellerId || sep.ID_CLIENTE !== cli.ID_CLIENTE) throw new Error('El lote está separado por otro vendedor o cliente');
     } else if (lot.ESTADO !== 'DISPONIBLE') throw new Error('El lote no está disponible (estado: ' + lot.ESTADO + ')');
+    // Lo ya pagado al separar forma parte de la inicial (desde cualquier botón de venta)
+    if (sep && modalidad === 'CUOTAS') { var ya = pagadoSeparacion(sep.ID_SEPARACION); if (ya > inicial && ya < precioVenta) inicial = ya; }
     var pct = num(seller.PORCENTAJE_COMISION);
     var v = { ID_VENTA: uid('VTA'), CODIGO_VENTA: nextCode('VTA', 'VTA'), ID_CLIENTE: cli.ID_CLIENTE, ID_PROYECTO: lot.ID_PROYECTO, ID_LOTE: lot.ID_LOTE, ID_VENDEDOR: sellerId, ID_SEPARACION: sep ? sep.ID_SEPARACION : '', PRECIO_TOTAL: precioVenta, MONEDA: lot.MONEDA, MODALIDAD: modalidad, NUMERO_CUOTAS: cuotas, MONTO_INICIAL: inicial, FECHA_VENTA: nowStr(), TOTAL_PAGADO_APROBADO: 0, SALDO_PENDIENTE: precioVenta, PORCENTAJE_COMISION_HIST: pct, ESTADO_VENTA: 'ACTIVA', FECHA_ANULACION: '', MOTIVO_ANULACION: '' };
     appendObj('VENTAS', v);
