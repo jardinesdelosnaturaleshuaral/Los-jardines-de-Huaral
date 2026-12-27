@@ -3584,7 +3584,7 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
   var cache = CacheService.getScriptCache(), fk = 'ACF_' + sha256Hex(S0.dni).substr(0, 24), fails = Number(cache.get(fk) || 0);
   if (p.acepta !== true) throw new Error('Debe marcar la casilla de conformidad');
   if (fails >= 5) throw new Error('Demasiados intentos. Espere 15 minutos.');
-  var firma = null;
+  var firma = null, aviso = null;
   withLock(function () {
     var a = acPropio(S0, p.id), c = S0.fichas.filter(function (x) { return x.ID_CLIENTE === a.ID_CLIENTE; })[0];
     if (acEstado(a) !== 'PENDIENTE') throw new Error('Este documento ya fue aceptado o su plazo venció');
@@ -3596,6 +3596,14 @@ function apiPortalAcuerdoAceptar(_u, p, token) {
     updateObj(AC, 'ID_ACUERDO', a.ID_ACUERDO, { ESTADO: 'ACEPTADO', ACEPTADO_FECHA: fecha, ID_CONSTANCIA: file.getId(), HASH_ACEPTADO: acHash(file.getBlob().getBytes()) });
     audit(null, 'ACUERDO_ACEPTADO', 'CLIENTE', S0.dni, a.ID_ACUERDO + ' · ' + a.HASH);
     firma = { nombre: c.NOMBRE_COMPLETO, dni: String(c.DNI), fecha: fecha };
+    aviso = { id: a.ID_ACUERDO, titulo: a.TITULO };
   });
+  // Aviso por correo a los administradores. Va después de guardar: si el correo falla, la aceptación no se pierde.
+  try {
+    notifyEvent('ACUERDO_ACEPTADO_' + firma.fecha.replace(/\D/g, ''), aviso.id, 'ACUERDO', '', '✅ Acuerdo aceptado - ' + firma.nombre,
+      '<p><b>' + esc(firma.nombre) + '</b> (DNI ' + esc(firma.dni) + ') aceptó y firmó el documento <b>' + esc(aviso.titulo) + '</b>.</p>' +
+      '<p>Fecha y hora: <b>' + esc(firma.fecha) + '</b><br>Código del acuerdo: ' + esc(aviso.id) + '</p>' +
+      '<p>Puede ver la constancia en el sistema, en «Acuerdos».' + (/devoluci/i.test(aviso.titulo) ? ' Recuerde hacer la devolución y subir el voucher: al cliente se le indica un plazo de 24 horas.' : '') + '</p>');
+  } catch (e) { audit(null, 'NOTIFICACION_ERROR', 'ACUERDO', aviso.id, String(e.message || e), 'ERROR'); }
   return firma;
 }
