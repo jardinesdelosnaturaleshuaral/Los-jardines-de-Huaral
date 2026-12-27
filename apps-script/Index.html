@@ -4847,29 +4847,32 @@ PAGES.dashboard = async function (box) {
     var h = '<div class="db-head"><div><h3>Hola, ' + nombre + '</h3><p class="muted">' + esc(hoy.charAt(0).toUpperCase() + hoy.slice(1)) + '</p></div>' +
       (A ? '' : '<button class="btn btn-primary" data-act="nav" data-r="voucher">📷 Registrar un pago</button>') + '</div>';
 
-    // 1b) DINERO QUE TENGO (todo lo cobrado) y CUOTAS: total vs cancelado
+    // Resumen claro: Vendido = Ya cobrado + Falta cobrar (cada moneda por separado, en la moneda de la venta)
     if (d.fin) {
-      var F0 = d.fin, tc0 = num(F0.tc);
-      function s3(a, b, c2) { return { PEN: num(a.PEN) + num(b.PEN) + num(c2 ? c2.PEN : 0), USD: num(a.USD) + num(b.USD) + num(c2 ? c2.USD : 0) }; }
-      function eqS(o) { return tc0 > 0 && num(o.USD) ? ' <small class="muted">≈ S/ ' + fmtN(num(o.PEN) + num(o.USD) * tc0, 2) + '</small>' : ''; }
-      var tot0 = s3(F0.contado.cobrado, F0.cuotas.cobrado, F0.separaciones.cobrado), Q0 = F0.cuotas, cur0 = num(tot0.USD) ? 'USD' : 'PEN';
-      function mz(o) { return num(o.PEN) || num(o.USD) ? m(o) : money(0, cur0); } // un cero se muestra en la moneda con que trabajas
-      // Comisiones = egreso: se restan las HABILITADAS (ya se le deben al vendedor) y las ya PAGADAS (ya salieron)
-      var com0 = { PEN: num((d.comisionesHabilitadas || {}).PEN) + num((d.comisionesPagadas || {}).PEN), USD: num((d.comisionesHabilitadas || {}).USD) + num((d.comisionesPagadas || {}).USD) };
-      var net0 = { PEN: num(tot0.PEN) - com0.PEN, USD: num(tot0.USD) - com0.USD }, hayPag = num((d.comisionesPagadas || {}).PEN) || num((d.comisionesPagadas || {}).USD);
-      function chip(t, lbl, o, sub) { return '<div class="db-clk" role="button" tabindex="0" data-act="dbdet" data-t="' + t + '"><small>' + lbl + '</small><b>' + mz(o) + '</b><span>' + sub + '</span><em>Ver quiénes ›</em></div>'; }
-      h += '<div class="card db-cash"><div class="db-cash-p">' +
-        (F0.contado.n ? chip('CONTADO', 'Al contado', F0.contado.cobrado, pl(F0.contado.n, 'venta', 'ventas')) : '') +
-        (Q0.n ? chip('CUOTAS', 'En cuotas', Q0.cobrado, pl(Q0.n, 'venta', 'ventas') + ' · falta cobrar <strong class="wc">' + mz(Q0.porCobrar) + '</strong>') : '') +
-        (F0.separaciones.n ? chip('SEPARACION', 'Separaciones', F0.separaciones.cobrado, pl(F0.separaciones.n, 'lote', 'lotes') + ' aún sin venta') : '') +
-        (!F0.contado.n && !Q0.n && !F0.separaciones.n ? '<div class="muted small">Aún no hay ventas ni separaciones con pagos aprobados.</div>' : '') + '</div>' +
-        '<div class="db-net"><div><small>Dinero cobrado</small><b>' + mz(tot0) + '</b><span>Pagos aprobados</span></div>' +
-        (A ? '<i>−</i><div class="db-clk" role="button" tabindex="0" data-act="nav" data-r="comisiones"><small>Comisiones de vendedores</small><b class="db-neg">' + mz(com0) + '</b><span>' + (hayPag ? 'Habilitadas y pagadas' : 'Habilitadas') + '</span></div><i>=</i>' +
-          '<div class="db-net-t"><small>Tu capital neto</small><b>' + mz(net0) + '</b><span>Cobrado menos comisiones</span></div>' : '') + '</div></div>';
-        }
+      var F0 = d.fin, C = F0.contado, Q = F0.cuotas, SP = F0.separaciones;
+      var suma = function (a, b) { return { PEN: num(a.PEN) + num(b.PEN), USD: num(a.USD) + num(b.USD) }; };
+      var resta = function (a, b) { return { PEN: Math.round((num(a.PEN) - num(b.PEN)) * 100) / 100, USD: Math.round((num(a.USD) - num(b.USD)) * 100) / 100 }; };
+      var vend = suma(C.vendido, Q.vendido), falta = suma(C.porCobrar, Q.porCobrar), cobr = resta(vend, falta);
+      var mon = num(vend.USD) || num(SP.cobrado.USD) ? 'USD' : 'PEN';
+      var mz = function (o) { return num(o.PEN) || num(o.USD) ? m(o) : money(0, mon); };
+      var kpi = function (l, v, sub, cls) { return '<div class="kpi"><div class="l">' + l + '</div><div class="v ' + (cls || '') + '">' + v + '</div><div class="s">' + sub + '</div></div>'; };
+      var fila = function (ic, t, titulo, detalle) { return '<div class="db-todo"><span class="db-ic">' + ico(ic) + '</span><div><b>' + titulo + '</b><div class="small muted">' + detalle + '</div></div><button class="btn btn-sm" data-act="dbdet" data-t="' + t + '">Ver quiénes</button></div>'; };
+      var linea = function (x) { return 'Cobrado <b class="okc">' + mTxt(resta(x.vendido, x.porCobrar)) + '</b> · Falta <b class="wc">' + mTxt(x.porCobrar) + '</b>'; };
+      h += '<div class="kpis">' +
+        kpi('Total vendido', mz(vend), pl(C.n + Q.n, 'venta', 'ventas') + ' (precio completo)') +
+        kpi('Ya cobrado', mz(cobr), 'De esas ventas, pagos aprobados', 'okc') +
+        kpi('Falta cobrar', mz(falta), 'Saldo que deben los clientes', 'wc') + '</div>';
+      h += '<div class="card" style="margin-bottom:14px"><h3>¿De dónde sale?</h3>' +
+        (C.n ? fila('dollar', 'CONTADO', 'Al contado: ' + pl(C.n, 'venta', 'ventas'), linea(C)) : '') +
+        (Q.n ? fila('calendar', 'CUOTAS', 'En cuotas: ' + pl(Q.n, 'venta', 'ventas'), linea(Q)) : '') +
+        (SP.n ? fila('bookmark', 'SEPARACION', 'Separados sin venta: ' + pl(SP.n, 'lote', 'lotes'), 'Recibido <b class="okc">' + mTxt(SP.cobrado) + '</b> · todavía no cuenta como venta') : '') +
+        (!C.n && !Q.n && !SP.n ? '<p class="muted">Aún no hay ventas ni separaciones.</p>' : '') +
+        (A ? '<div class="db-todo"><span class="db-ic">' + ico('percent') + '</span><div><b>Comisiones de vendedores</b><div class="small muted">Por pagar <b class="wc">' + mTxt(d.comisionesHabilitadas) + '</b> · Ya pagadas <b>' + mTxt(d.comisionesPagadas) + '</b></div></div><button class="btn btn-sm" data-act="nav" data-r="comisiones">Ver</button></div>' : '') + '</div>';
+    }
 
     // 4) Lotes + pendientes de atender
-    var pv = tot ? Math.round(L.VENDIDO * 100 / tot) : 0;
+    var pag = Math.min(num(d.lotesPagando), L.SEPARADO), solo = L.SEPARADO - pag, conVenta = L.VENDIDO + pag;
+    var pv = tot ? Math.round(conVenta * 100 / tot) : 0;
     function seg(n, c) { return n ? '<i style="width:' + (n * 100 / tot) + '%;background:' + c + '"></i>' : ''; }
     function lg(c, t, n) { return '<span><i style="background:' + c + '"></i>' + t + ': <b>' + n + '</b></span>'; }
     var todo = [];
@@ -4877,15 +4880,15 @@ PAGES.dashboard = async function (box) {
     if (!A && d.separacionesActivas) todo.push(['bookmark', pl(d.separacionesActivas, 'separación activa', 'separaciones activas'), 'Convierte en venta antes de que venzan', 'separaciones', 'Ver']);
     if (A && (num(d.comisionesHabilitadas.PEN) || num(d.comisionesHabilitadas.USD))) todo.push(['percent', 'Comisiones listas para pagar a vendedores', mTxt(d.comisionesHabilitadas), 'comisiones', 'Ver']);
     if (!A && (num(d.comisionesHabilitadas.PEN) || num(d.comisionesHabilitadas.USD))) todo.push(['percent', 'Tu comisión lista para cobrar', mTxt(d.comisionesHabilitadas), 'comisiones', 'Ver']);
-    h += '<div class="db-row"><div class="card db-lots"><h3>Avance de venta de lotes</h3><p class="db-p"><b>' + L.VENDIDO + ' de ' + tot + '</b> lotes vendidos (' + pv + '%)</p>' +
-      '<div class="db-bar">' + (tot ? seg(L.VENDIDO, '#3b82c4') + seg(L.SEPARADO, '#e9a23b') + seg(L.DISPONIBLE, '#2a9d5c') + seg(L.BLOQUEADO, '#9aa3b2') : '') + '</div>' +
-      '<div class="db-lg">' + lg('#3b82c4', 'Vendidos', L.VENDIDO) + lg('#e9a23b', 'Separados', L.SEPARADO) + lg('#2a9d5c', 'Disponibles', L.DISPONIBLE) + (L.BLOQUEADO ? lg('#9aa3b2', 'Bloqueados', L.BLOQUEADO) : '') + '</div></div>' +
+    h += '<div class="db-row"><div class="card db-lots"><h3>Mis lotes</h3><p class="db-p"><b>' + conVenta + ' de ' + tot + '</b> lotes con venta (' + pv + '%)</p>' +
+      '<div class="db-bar">' + (tot ? seg(L.VENDIDO, '#3b82c4') + seg(pag, '#8e7bff') + seg(solo, '#e9a23b') + seg(L.DISPONIBLE, '#2a9d5c') + seg(L.BLOQUEADO, '#9aa3b2') : '') + '</div>' +
+      '<div class="db-lg">' + lg('#3b82c4', 'Pagados por completo', L.VENDIDO) + lg('#8e7bff', 'Vendidos, aún pagando', pag) + lg('#e9a23b', 'Solo separados', solo) + lg('#2a9d5c', 'Disponibles', L.DISPONIBLE) + (L.BLOQUEADO ? lg('#9aa3b2', 'Bloqueados', L.BLOQUEADO) : '') + '</div></div>' +
       '<div class="card"><h3>Pendientes de atender</h3>' + (todo.length ? todo.map(function (t) { return '<div class="db-todo"><span class="db-ic">' + ico(t[0]) + '</span><div><b>' + esc(t[1]) + '</b><div class="small muted">' + esc(t[2]) + '</div></div><button class="btn btn-sm" data-act="nav" data-r="' + t[3] + '">' + t[4] + '</button></div>'; }).join('') : '<p class="db-ok">✓ Todo al día. No hay nada pendiente.</p>') + '</div></div>';
 
     // 5) Dinero cobrado por mes + vendedores (administrador) o mis clientes (vendedor)
     var s = d.series, usd = s.ingresosUSD.some(function (x) { return x > 0; }), hay = usd || s.ingresosPEN.some(function (x) { return x > 0; });
     var meses = s.meses.map(function (x) { var p = x.split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('es-PE', { month: 'short' }).replace('.', ''); });
-    h += '<div class="db-row"><div class="card"><h3>Dinero cobrado por mes <small class="muted">últimos 6 meses</small></h3>' + (hay ? '<div class="chartbox"><canvas id="c1"></canvas></div>' : '<p class="muted">Aún no hay pagos aprobados en los últimos 6 meses. Cuando se aprueben vouchers, aquí verá cuánto se cobró cada mes.</p>') + '</div>';
+    h += '<div class="db-row"><div class="card"><h3>Dinero recibido por mes <small class="muted">en la moneda en que pagaron</small></h3>' + (hay ? '<div class="chartbox"><canvas id="c1"></canvas></div>' : '<p class="muted">Aún no hay pagos aprobados en los últimos 6 meses. Cuando se aprueben vouchers, aquí verá cuánto se cobró cada mes.</p>') + '</div>';
     if (A) {
       var vs = (d.series.vendedores || []);
       h += '<div class="card"><h3>Ventas por vendedor en ' + esc(mes) + '</h3>' + (vs.length ? vs.map(function (v, i) { return '<div class="db-sel"><span class="db-pos">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1)) + '</span><b>' + esc(v.nombre) + '</b><span class="muted">' + pl(v.n, 'lote', 'lotes') + ' · ' + mTxt(v) + '</span></div>'; }).join('') : '<p class="muted">Aún no hay ventas este mes.</p>') + '</div></div>';
@@ -5071,11 +5074,12 @@ async function sepForm(lot) {
   formModal({ title: 'Registrar separación', submitText: 'Separar lote', fields: await opFields(lot, [{ k: 'IMPORTE_SEPARACION', l: 'Importe de separación (' + lot.MONEDA + ')', type: 'number', req: 1 }, { k: 'dias', l: 'Vigencia (días)', type: 'number', help: 'Vacío = valor por defecto' }, { k: 'CONDICIONES', l: 'Condiciones', type: 'textarea', full: 1 }]),
     after: function (form) { clientBlock(A, form); monDual(form.elements.IMPORTE_SEPARACION, function () { return lot.MONEDA; }); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('sepCreate', v); toast('Separación ' + r.CODIGO_SEPARACION + ' registrada. Vigencia hasta ' + fmtDate(r.VIGENCIA), 'ok'); if (CUR) CUR.reload(); } });
 }
-async function saleForm(lot) {
+async function saleForm(lot, pre) {
   var key = uuid(), A = isAdmin();
   var lf = num0(lot.PRECIO_CUOTAS) > 0, lv = lf ? { NUMERO_CUOTAS: lot.CUOTAS_MESES || '', MONTO_INICIAL: lot.CUOTA_INICIAL === undefined ? '' : lot.CUOTA_INICIAL } : {};
+  if (pre) { lv.ID_VENDEDOR = pre.ID_VENDEDOR; lv.ID_CLIENTE = pre.ID_CLIENTE; }
   formModal({ title: 'Registrar venta', submitText: 'Registrar venta', values: lv, fields: await opFields(lot, [{ k: 'MODALIDAD', l: 'Modalidad', type: 'select', noEmpty: 1, opts: [{ v: 'CONTADO', l: 'Al contado' }, { v: 'CUOTAS', l: 'Por cuotas' }] }, { k: 'NUMERO_CUOTAS', l: 'N.º de cuotas (solo cuotas)', type: 'number' }, { k: 'MONTO_INICIAL', l: 'Pago inicial (solo cuotas)', type: 'number' }, { k: 'aviso', type: 'html', html: '<div class="small muted">' + (lf ? 'Al contado se cobra <b>' + money(lot.PRECIO, lot.MONEDA) + '</b>; en cuotas, el precio financiado <b>' + money(lot.PRECIO_CUOTAS, lot.MONEDA) + '</b>' + (finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA) ? ' (' + esc(finTxt(lot.PRECIO_CUOTAS, lot.CUOTA_INICIAL, lot.CUOTAS_MESES, lot.MONEDA)) + ')' : '') + '. ' : 'El precio se toma del lote. ') + 'Los pagos se registran con voucher y solo se acreditan al saldo cuando el administrador los aprueba.</div>' }]),
-    after: function (form) { clientBlock(A, form); monDual(form.elements.MONTO_INICIAL, function () { return lot.MONEDA; }); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('saleCreate', v); toast('Venta ' + r.CODIGO_VENTA + ' registrada', 'ok'); if (CUR) CUR.reload(); } });
+    after: function (form) { clientBlock(A, form); monDual(form.elements.MONTO_INICIAL, function () { return lot.MONEDA; }); if (pre && A) clientOpts(pre.ID_VENDEDOR).then(function (o) { setOpts(form, 'ID_CLIENTE', o, pre.ID_CLIENTE); }).catch(fail); }, onSubmit: async function (v) { v.ID_LOTE = lot.ID_LOTE; v.idempotencyKey = key; var r = await api('saleCreate', v); toast('Venta ' + r.CODIGO_VENTA + ' registrada', 'ok'); if (CUR) CUR.reload(); } });
 }
 /* ---------------------------------------------------------------- vendedores/usuarios */
 PAGES.vendedores = function (box) {
@@ -5148,12 +5152,28 @@ function activityForm(cli) {
 PAGES.separaciones = function (box) {
   var A = isAdmin();
   CUR = ListView(box, {
-    action: 'sepList', searchPh: 'Buscar código, cliente o lote…', filters: '<select class="inp" data-f="estado" style="max-width:160px"><option value="">Todos</option><option>PENDIENTE</option><option>CONFIRMADA</option><option>CONVERTIDA</option><option>VENCIDA</option><option>ANULADA</option></select>', params: function (b) { return { estado: fval(b, 'estado') }; },
-    cols: [{ t: 'Código', f: function (r) { return '<b>' + esc(r.CODIGO_SEPARACION) + '</b>'; } }, { t: 'Cliente', k: 'CLIENTE' }, { t: 'Lote', f: function (r) { return esc(r.PROYECTO) + ' · ' + esc(r.LOTE); } }, { t: 'Importe', f: function (r) { return money(r.IMPORTE_SEPARACION, r.MONEDA) + penSm(r.IMPORTE_SEPARACION, r.MONEDA); } }, { t: 'Vigencia', f: function (r) { return esc(fmtDate(r.VIGENCIA)); } }, { t: 'Estado', f: function (r) { return badge(r.ESTADO); } }].concat(A ? [{ t: 'Vendedor', k: 'VENDEDOR' }] : []),
-    actions: function (r) { var a = []; var act = r.ESTADO === 'PENDIENTE' || r.ESTADO === 'CONFIRMADA'; if (act) a.push(['🧾 Pagar', 'pay']); if (A && r.ESTADO === 'PENDIENTE') a.push(['Confirmar', 'conf', 'btn-ok']); if (act) a.push(['Anular', 'cancel', 'btn-danger']); if (A && (r.ESTADO === 'ANULADA' || r.ESTADO === 'VENCIDA')) a.push(['🗑 Eliminar', 'del', 'btn-danger']); return a; },
-    on: { del: function (r, c) { delRow('sepDelete', { id: r.ID_SEPARACION }, 'la separación ' + r.CODIGO_SEPARACION, c); }, pay: function (r) { S.preset = { tipo: 'SEPARACION', id: r.ID_SEPARACION }; route('voucher'); }, conf: async function (r, c) { try { await api('sepConfirm', { id: r.ID_SEPARACION }); toast('Separación confirmada', 'ok'); c.reload(); } catch (e) { fail(e); } }, cancel: async function (r, c) { var m = await ask({ title: 'Anular separación', msg: 'El lote volverá a DISPONIBLE.', input: 'Motivo', danger: true, ok: 'Anular' }); if (!m) return; try { await api('sepCancel', { id: r.ID_SEPARACION, motivo: m }); c.reload(); } catch (e) { fail(e); } } }
+    action: 'sepList', searchPh: 'Buscar código, cliente o lote…', filters: '<select class="inp" data-f="estado" style="max-width:160px"><option value="">Todos</option><option>PENDIENTE</option><option>CONFIRMADA</option><option value="CONVERTIDA">YA ES VENTA</option><option>VENCIDA</option><option>ANULADA</option></select>', params: function (b) { return { estado: fval(b, 'estado') }; },
+    cols: [{ t: 'Código', f: function (r) { return '<b>' + esc(r.CODIGO_SEPARACION) + '</b>'; } }, { t: 'Cliente', k: 'CLIENTE' }, { t: 'Lote', f: function (r) { return esc(r.PROYECTO) + ' · ' + esc(r.LOTE); } }, { t: 'Importe', f: function (r) { return money(r.IMPORTE_SEPARACION, r.MONEDA) + penSm(r.IMPORTE_SEPARACION, r.MONEDA); } }, { t: 'Pago', f: sepPago }, { t: 'Vigencia', f: function (r) { return esc(fmtDate(r.VIGENCIA)); } }, { t: 'Estado', f: function (r) { return r.ESTADO === 'CONVERTIDA' ? '<span class="badge b-info">YA ES VENTA</span>' + (r.CODIGO_VENTA ? '<div class="small muted">' + esc(r.CODIGO_VENTA) + '</div>' : '') : badge(r.ESTADO); } }].concat(A ? [{ t: 'Vendedor', k: 'VENDEDOR' }] : []),
+    actions: function (r) { var a = []; var act = r.ESTADO === 'PENDIENTE' || r.ESTADO === 'CONFIRMADA'; if (r.ESTADO === 'CONFIRMADA') a.push(['Pasar a venta', 'sell', 'btn-ok']); if (act) a.push(['🧾 Pagar', 'pay']); if (A && r.ESTADO === 'PENDIENTE') a.push(['Confirmar', 'conf', 'btn-ok']); if (act) a.push(['Anular', 'cancel', 'btn-danger']); if (A && (r.ESTADO === 'ANULADA' || r.ESTADO === 'VENCIDA')) a.push(['🗑 Eliminar', 'del', 'btn-danger']); return a; },
+    on: { sell: function (r) { sepToSale(r).catch(fail); }, del: function (r, c) { delRow('sepDelete', { id: r.ID_SEPARACION }, 'la separación ' + r.CODIGO_SEPARACION, c); }, pay: function (r) { S.preset = { tipo: 'SEPARACION', id: r.ID_SEPARACION }; route('voucher'); }, conf: async function (r, c) { try { await api('sepConfirm', { id: r.ID_SEPARACION }); toast('Separación confirmada', 'ok'); c.reload(); } catch (e) { fail(e); } }, cancel: async function (r, c) { var m = await ask({ title: 'Anular separación', msg: 'El lote volverá a DISPONIBLE.', input: 'Motivo', danger: true, ok: 'Anular' }); if (!m) return; try { await api('sepCancel', { id: r.ID_SEPARACION, motivo: m }); c.reload(); } catch (e) { fail(e); } } }
   });
 };
+/* Columna «Pago» de separaciones: solo cuentan como pagados los vouchers aprobados */
+function sepPago(r) {
+  if (r.PAGADO === undefined) return '<span class="muted">—</span>';
+  var falta = Math.max(0, Math.round((num(r.IMPORTE_SEPARACION) - num(r.PAGADO)) * 100) / 100), rev = num(r.EN_REVISION);
+  var nota = rev > 0 ? '<div class="small muted">En revisión: ' + money(rev, r.MONEDA) + '</div>' : '';
+  if (falta <= 0.005) return '<b class="okc">✔ Pagado</b>' + nota;
+  if (r.ESTADO !== 'PENDIENTE' && r.ESTADO !== 'CONFIRMADA') return (num(r.PAGADO) > 0 ? 'Pagó ' + money(r.PAGADO, r.MONEDA) : '<span class="muted">Sin pagos</span>') + nota;
+  return '<b class="wc">Falta pagar</b><div class="small muted">' + money(falta, r.MONEDA) + '</div>' + nota;
+}
+/* Abre el formulario de venta con el lote, el vendedor y el cliente de la separación */
+async function sepToSale(r) {
+  var x = await api('lotsList', { idProyecto: r.ID_PROYECTO, q: r.LOTE, size: 200 });
+  var lot = x.rows.filter(function (l) { return l.ID_LOTE === r.ID_LOTE; })[0];
+  if (!lot) throw new Error('No se encontró el lote de esta separación');
+  await saleForm(lot, { ID_VENDEDOR: r.ID_VENDEDOR, ID_CLIENTE: r.ID_CLIENTE });
+}
 /* ---------------------------------------------------------------- ventas */
 PAGES.ventas = function (box) {
   var A = isAdmin();
