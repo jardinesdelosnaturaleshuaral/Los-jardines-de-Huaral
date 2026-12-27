@@ -3579,11 +3579,14 @@ function apiPortalAcuerdos(_u, p, token) { var S0 = portalSession(token); return
   if (num(d.importe) > 0) o.devolver = num(d.importe) - num(d.retencion);
   return o; }).reverse(); }
 function apiPortalAcuerdoFile(_u, p, token) { return acArchivo(acPropio(portalSession(token), p.id), p.final); }
-// Aviso previo a los administradores: el cliente marcó la casilla pero todavía no firma. Se envía una sola vez por acuerdo.
+// Aviso previo a los administradores: el cliente marcó la casilla pero todavía no firma. Llega en cada nuevo ingreso (máximo uno por minuto).
 function acAvisoCasilla(S0, id) {
   var a = acPropio(S0, id), c = S0.fichas.filter(function (x) { return x.ID_CLIENTE === a.ID_CLIENTE; })[0];
   if (acEstado(a) !== 'PENDIENTE') return null;
-  notifyEvent('ACUERDO_CASILLA', a.ID_ACUERDO, 'ACUERDO', '', '🟡 Aviso previo (aún sin firmar) - ' + c.NOMBRE_COMPLETO,
+  var cache = CacheService.getScriptCache(), ck = 'ACM_' + a.ID_ACUERDO;
+  if (cache.get(ck)) return null;
+  cache.put(ck, '1', 60);
+  notifyEvent('ACUERDO_CASILLA_' + Date.now(), a.ID_ACUERDO, 'ACUERDO', '', '🟡 Aviso previo (aún sin firmar) - ' + c.NOMBRE_COMPLETO,
     '<p><b>' + esc(c.NOMBRE_COMPLETO) + '</b> (DNI ' + esc(c.DNI) + ') marcó la casilla de conformidad del documento <b>' + esc(a.TITULO) + '</b>.</p>' +
     '<p><b>Todavía no ha firmado. No haga ningún depósito</b> hasta recibir el correo «Acuerdo aceptado».</p><p>Fecha y hora: ' + esc(nowStr()) + '</p>');
   return null;
