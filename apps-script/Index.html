@@ -5358,7 +5358,8 @@ function renderPortalLogin(msg) {
     e.preventDefault(); var er = $('.err', f), b = $('button[type=submit]', f), bt = b.innerHTML; er.textContent = ''; b.disabled = true;
     b.innerHTML = '<span class="cp-spin" aria-hidden="true"></span>Verificando…'; b.classList.add('is-busy');
     try {
-      var r = await api('portalLogin', { dni: f.dni.value, clave: f.clave.value }); store('ctk', r.token); S.token = r.token; S.portal = { nombre: r.nombre };
+      var r = await api('portalLogin', { dni: f.dni.value, clave: f.clave.value }); store('ctk', r.token); S.token = r.token; S.portal = { nombre: r.nombre }; S.pclave = f.clave.value; // solo en memoria, para mostrarla al firmar
+     
       cpLoader('Hola, ' + String(r.nombre || '').split(' ')[0] + ' · preparando tu portal'); // pantalla de carga con el logo mientras llegan los datos
       try { await portalLoad(true); } finally { cpLoaderEnd(); }
     }
@@ -5366,7 +5367,7 @@ function renderPortalLogin(msg) {
   };
 }
 async function portalRestore() { S.token = store('ctk') || ''; S.portal = { nombre: '' }; try { await portalLoad(true); return true; } catch (e) { S.token = ''; S.portal = null; store('ctk', null); return false; } }
-ACT.cplogout = async function () { try { await api('portalLogout', {}, true); } catch (e) {} store('ctk', null); S.token = ''; S.portal = null; renderPortalLogin(); };
+ACT.cplogout = async function () { try { await api('portalLogout', {}, true); } catch (e) {} store('ctk', null); S.token = ''; S.portal = null; S.pclave = ''; renderPortalLogin(); };
 var CP_TIPO = { SEPARACION: 'Separación', INICIAL: 'Cuota inicial', CUOTA: 'Cuota', FINAL: 'Pago final', PARCIAL: 'Abono' };
 var CP_EST = { PAGADA: ['ok', '✔ Pagada'], PENDIENTE: ['muted', 'Pendiente'], VENCIDA: ['danger', '⚠ Vencida'], PARCIAL: ['warn', 'Pago parcial'] };
 function cpDate(s) { if (!s) return ''; try { return fechaCorta(s); } catch (e) { return s; } }
@@ -5598,7 +5599,9 @@ async function acVer(action, a, final, onAccept, previo, onPublicar) {
     var bin = atob(f.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     var firmar = onAccept ? '<div data-firma style="border:2px solid #1f9d55;border-radius:16px;padding:16px;margin-top:16px"><h3 style="margin:0 0 4px">¿Estás de acuerdo?</h3><p class="muted" style="margin:0 0 12px">Si algo no está claro o no estás conforme, cierra esta ventana y consulta a tu asesor.</p>' +
       '<label style="display:flex;gap:12px;align-items:center;font-size:16px;font-weight:600;cursor:pointer"><input type="checkbox" data-ok style="width:26px;height:26px;flex:none"> Leí todo el documento y estoy de acuerdo</label>' +
-      '<label style="display:block;margin:16px 0 6px;font-weight:600">Tu clave de 6 números (la misma con la que entraste)</label><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin placeholder="••••••" style="width:100%;font-size:24px;letter-spacing:8px;text-align:center;padding:12px">' +
+      '<label style="display:block;margin:16px 0 6px;font-weight:600">Tu clave de 6 números (la misma con la que entraste)</label>' +
+      (S.pclave ? '<div style="text-align:center;font-size:17px;margin-bottom:8px">Tu clave es: <b style="font-size:28px;letter-spacing:5px">' + esc(S.pclave) + '</b></div>' : '<p class="muted" style="margin:0 0 8px">Para ver aquí tu clave, cierra sesión y vuelve a entrar.</p>') +
+      '<input type="password" inputmode="numeric" maxlength="6" autocomplete="off" data-pin placeholder="••••••" style="width:100%;font-size:24px;letter-spacing:8px;text-align:center;padding:12px">' +
       '<button type="button" class="btn" data-ver style="width:100%;justify-content:center;margin-top:8px">👁 Mostrar mi clave</button>' +
       '<button class="btn btn-primary" data-si style="width:100%;justify-content:center;min-height:54px;font-size:17px;margin-top:14px">✔ Acepto y firmo</button></div>' : '';
     var m = modal({ title: a.titulo, size: 'w', cls: onAccept ? 'md-firma' : '', body: '<div class="pdfv" data-noico><div class="sk"></div></div>' + firmar, foot: '<button class="btn" data-dl>⬇ Descargar PDF</button>' + (onPublicar ? '<button class="btn btn-primary" data-pub>✔ Publicar al cliente</button>' : '') + (onAccept ? '<button class="btn btn-primary" data-ir>✍️ Aceptar y firmar</button>' : '') });
